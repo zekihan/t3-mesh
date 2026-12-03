@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # status, alerts, probes and the internal /metrics endpoint). /run/t3-mesh holds the admin socket used by `t3-mesh-hub
 # enroll-token`; in Kubernetes mount an emptyDir there (with fsGroup 65532 so the
 # nonroot user can write to it). The root filesystem can stay read-only.
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=build --chown=65532:65532 /rootfs/ /
 USER 65532:65532
 EXPOSE 8443 8080 9090
