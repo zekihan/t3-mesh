@@ -11,13 +11,14 @@ import (
 
 var errNoTrustedKeys = errors.New("no trusted keys")
 
-// TrustedKeys are the compiled-in minisign public keys, as
+// TrustedKeys are the compiled-in minisign public keys (current and next), as
 // the base64 line of a minisign .pub file. The secret keys live in the secrets
 // repo; only the current one is published to the release environment. They can
 // be overridden at link time with
 // -ldflags "-X github.com/zekihan/t3-mesh/internal/release.TrustedKeysOverride=KEY1,KEY2".
 var TrustedKeys = []string{
 	"RWRi07AlTNy6baC9guJDb7eWVhlxPlp488bq00gSEtXrkabHKL6jZXWx", // current
+	"RWQYgvnrUCTk5lXsq3mWeI4qpUwlXeA5MUR3So1ZFtXnobCFcKkAfO6U", // next
 }
 
 // TrustedKeysOverride, when non-empty, is a comma-separated key list that
