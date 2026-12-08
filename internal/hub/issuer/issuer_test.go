@@ -897,7 +897,7 @@ func assertDeviceCSR(t *testing.T, csr *x509.CertificateRequest) {
 	}
 
 	pub, ok := csr.PublicKey.(*ecdsa.PublicKey)
-	if !ok || pub.Curve != elliptic.P256() {
+	if !ok || pub.Curve != elliptic.P521() {
 		t.Errorf("CSR key %T", csr.PublicKey)
 	}
 }
@@ -926,7 +926,7 @@ func TestIssueAgentKeepsItsUsages(t *testing.T) {
 // kind, and a call that would mix them creates no request at all. The homelab
 // policies deny a mixed request, so the hub must never send one.
 func TestIssueNeverMixesKinds(t *testing.T) {
-	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -999,8 +999,8 @@ func TestIssueNeverMixesKinds(t *testing.T) {
 			csr: testCSR(t, "device-z-phone"),
 		},
 		{
-			name: "device with P-384 key", identity: "device-z-phone-mesh", wantErr: true,
-			csr: rawCSR(t, p384, &x509.CertificateRequest{URIs: []*url.URL{deviceURI}}),
+			name: "device with P-224 key", identity: "device-z-phone-mesh", wantErr: true,
+			csr: rawCSR(t, p224, &x509.CertificateRequest{URIs: []*url.URL{deviceURI}}),
 		},
 		{
 			name: "device with RSA key", identity: "device-z-phone-mesh", wantErr: true,

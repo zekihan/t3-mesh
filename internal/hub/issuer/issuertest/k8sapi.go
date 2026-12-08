@@ -354,7 +354,7 @@ func HomelabPolicies(agents, devices []string) Policy {
 }
 
 // allowed is one policy: exactly the enumerated URIs, only the listed usages,
-// ECDSA P-256, 8760h, no CN and no DNS, IP or email SANs, not a CA, and the
+// ECDSA P-256 to P-521, 8760h, no CN and no DNS, IP or email SANs, not a CA, and the
 // clients Issuer.
 func allowed(req *Request, identities, usages []string) error {
 	err := allowedShape(req)
@@ -392,7 +392,7 @@ func allowedShape(req *Request) error {
 	pub, ok := csr.PublicKey.(*ecdsa.PublicKey)
 
 	switch {
-	case !ok || pub.Curve != elliptic.P256():
+	case !ok || (pub.Curve != elliptic.P256() && pub.Curve != elliptic.P384() && pub.Curve != elliptic.P521()):
 		return fmt.Errorf("%w: key", errDenied)
 	case req.IsCA, req.Duration != certDuration.String():
 		return fmt.Errorf("%w: isCA or duration", errDenied)

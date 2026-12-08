@@ -77,19 +77,19 @@ func TestKeyRoundTrip(t *testing.T) {
 		t.Fatal("junk accepted")
 	}
 
-	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	data, err = pki.EncodeKeyPEM(p384)
+	data, err = pki.EncodeKeyPEM(p224)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	_, err = pki.ParseKeyPEM(data)
 	if err == nil {
-		t.Fatal("P-384 key accepted")
+		t.Fatal("P-224 key accepted")
 	}
 }
 
@@ -124,7 +124,7 @@ func TestValidateCSRRejects(t *testing.T) {
 	key := mustKey(t)
 	good := uri(t, policy.IdentityURI("agent-x"))
 
-	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestValidateCSRRejects(t *testing.T) {
 			key,
 			&x509.CertificateRequest{URIs: []*url.URL{uri(t, policy.URIPrefix)}},
 		),
-		"p384":      rawCSR(t, p384, &x509.CertificateRequest{URIs: []*url.URL{good}}),
+		"p224":      rawCSR(t, p224, &x509.CertificateRequest{URIs: []*url.URL{good}}),
 		"not pem":   []byte("nope"),
 		"wrong typ": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte{1}}),
 	}
@@ -219,7 +219,7 @@ func TestValidateDeviceCSR(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestValidateDeviceCSR(t *testing.T) {
 
 	cases := map[string][]byte{
 		"rsa key":  rawCSR(t, rsaKey, &x509.CertificateRequest{URIs: []*url.URL{good}}),
-		"p384 key": rawCSR(t, p384, &x509.CertificateRequest{URIs: []*url.URL{good}}),
+		"p224 key": rawCSR(t, p224, &x509.CertificateRequest{URIs: []*url.URL{good}}),
 		"dns san": rawCSR(
 			t,
 			key,
@@ -793,4 +793,46 @@ func sameKey(priv any, key *ecdsa.PrivateKey) bool {
 	got, ok := priv.(*ecdsa.PrivateKey)
 
 	return ok && got.Equal(key)
+}
+
+func TestGenerateKeyIsP521(t *testing.T) {
+	key, err := pki.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if key.Curve != elliptic.P521() {
+		t.Fatalf("curve %s, want P-521", key.Curve.Params().Name)
+	}
+}
+
+func TestApprovedCurvesRoundTripAndValidate(t *testing.T) {
+	for _, curve := range []elliptic.Curve{elliptic.P256(), elliptic.P384(), elliptic.P521()} {
+		t.Run(curve.Params().Name, func(t *testing.T) {
+			key, err := ecdsa.GenerateKey(curve, rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			data, err := pki.EncodeKeyPEM(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = pki.ParseKeyPEM(data)
+			if err != nil {
+				t.Fatalf("key rejected: %v", err)
+			}
+
+			csr, err := pki.CreateCSR(key, "agent-devbox")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, _, err = pki.ValidateCSR(csr)
+			if err != nil {
+				t.Fatalf("CSR rejected: %v", err)
+			}
+		})
+	}
 }

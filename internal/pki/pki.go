@@ -24,9 +24,9 @@ import (
 var (
 	errNoPrivateKeyBlock = errors.New("pki: no PRIVATE KEY PEM block")
 	errKeyNotECDSA       = errors.New("pki: key is not ECDSA")
-	errKeyNotP256        = errors.New("pki: key is not P-256")
+	errKeyCurve          = errors.New("pki: key is not P-256, P-384 or P-521")
 	errNoCSRBlock        = errors.New("pki: no CERTIFICATE REQUEST PEM block")
-	errCSRKeyNotP256     = errors.New("pki: CSR key is not ECDSA P-256")
+	errCSRKeyCurve       = errors.New("pki: CSR key is not ECDSA P-256, P-384 or P-521")
 	errCSRSubject        = errors.New("pki: CSR has subject attributes")
 	errCSRSANs           = errors.New("pki: CSR has DNS, IP or email SANs")
 	errCSRExtensions     = errors.New("pki: device CSR requests extensions other than the URI SAN")
@@ -41,14 +41,21 @@ var (
 // may request.
 var oidSubjectAltName = asn1.ObjectIdentifier{2, 5, 29, 17}
 
-// GenerateKey returns a new P-256 private key.
+// GenerateKey returns a new P-521 private key.
 func GenerateKey() (*ecdsa.PrivateKey, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("pki: generate key: %w", err)
 	}
 
 	return key, nil
+}
+
+// approvedCurve reports whether curve may carry a mesh identity. Agents
+// generate P-521; P-256 stays accepted for Android StrongBox device keys and
+// for agent keys issued before agents moved to P-521.
+func approvedCurve(curve elliptic.Curve) bool {
+	return curve == elliptic.P256() || curve == elliptic.P384() || curve == elliptic.P521()
 }
 
 // EncodeKeyPEM encodes key as a PKCS#8 "PRIVATE KEY" PEM block.
@@ -61,7 +68,7 @@ func EncodeKeyPEM(key *ecdsa.PrivateKey) ([]byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
 }
 
-// ParseKeyPEM parses a PKCS#8 PEM P-256 private key.
+// ParseKeyPEM parses a PKCS#8 PEM ECDSA private key on an approved curve.
 func ParseKeyPEM(data []byte) (*ecdsa.PrivateKey, error) {
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "PRIVATE KEY" {
@@ -78,8 +85,8 @@ func ParseKeyPEM(data []byte) (*ecdsa.PrivateKey, error) {
 		return nil, errKeyNotECDSA
 	}
 
-	if key.Curve != elliptic.P256() {
-		return nil, errKeyNotP256
+	if !approvedCurve(key.Curve) {
+		return nil, errKeyCurve
 	}
 
 	return key, nil
@@ -109,7 +116,8 @@ func CreateCSR(key *ecdsa.PrivateKey, identity string) ([]byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}), nil
 }
 
-// ValidateCSR checks the CSR signature, that the key is ECDSA P-256, that it
+// ValidateCSR checks the CSR signature, that the key is ECDSA on an approved
+// curve (P-256, P-384 or P-521), that it
 // has exactly one URI SAN with the clients prefix, an empty subject and no
 // DNS, IP or email SANs. A CSR for an enrolled-device identity may also request
 // no extension besides that SAN, so it cannot ask for a CA or other usages. It
@@ -131,8 +139,8 @@ func ValidateCSR(csrPEM []byte) (*x509.CertificateRequest, string, error) {
 	}
 
 	pub, ok := csr.PublicKey.(*ecdsa.PublicKey)
-	if !ok || pub.Curve != elliptic.P256() {
-		return nil, "", errCSRKeyNotP256
+	if !ok || !approvedCurve(pub.Curve) {
+		return nil, "", errCSRKeyCurve
 	}
 
 	name, err := csrIdentity(csr)

@@ -263,7 +263,7 @@ func (server *Server) renewDevice(
 
 	csrKey, ok := csr.PublicKey.(*ecdsa.PublicKey)
 	if !ok {
-		// ValidateCSR accepts ECDSA P-256 only, so this cannot happen.
+		// ValidateCSR accepts ECDSA keys only, so this cannot happen.
 		http.Error(w, "invalid CSR: key is not ECDSA", http.StatusBadRequest)
 
 		return

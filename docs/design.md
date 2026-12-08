@@ -46,7 +46,7 @@ any network it is on, while machines at home talk to each other directly.
   addresses, but the T3 server has no setting for a client certificate on outbound
   connections. It only reads `NODE_EXTRA_CA_CERTS` for server trust.
 - Client identities come from the homelab `clients/v1` CA (`platform/mtls-pki`):
-  ECDSA P-256, 1 year, renewed 30 days early, one URI SAN
+  ECDSA P-521 (P-256 for StrongBox device keys), 1 year, renewed 30 days early, one URI SAN
   `urn:noqer:mtls:clients:<name>`. Per-host authorization lives in
   `libs/mtls-policy`.
 - Public traffic reaches Traefik through OCI frps and the in-cluster frpc on the
@@ -173,7 +173,7 @@ which account may `use` which policy is the whole control:
      more than one, and by `traefik-mtls-authz`, which rejects multi-URI leaves;
    - common name, DNS, IP and email fields omitted, so they are denied;
    - usages `client auth`, `server auth`, `digital signature`;
-   - duration 8760h; ECDSA P-256 keys;
+   - duration 8760h; ECDSA P-256 to P-521 keys;
    - only the hub's ServiceAccount may `use` it, and the hub may `use` nothing else.
      Neither binding goes to a group such as `system:authenticated`.
 
@@ -183,7 +183,7 @@ which account may `use` which policy is the whole control:
      (`urn:noqer:mtls:clients:device-z-phone-mesh`, `-z-tablet-mesh`, no wildcard);
    - common name, DNS, IP and email fields omitted;
    - usages `client auth` and `digital signature` only, never `server auth`;
-   - duration 8760h, ECDSA P-256 keys, not a CA.
+   - duration 8760h, ECDSA P-256 to P-521 keys, not a CA.
 
    approver-policy approves a request when one policy allows all of it, so a request
    that mixes an agent's usages or URI with a device's is denied by both. The agent
@@ -202,7 +202,7 @@ the requested identity), and always the same everything else:
 | `spec.usages` | `client auth`, `server auth`, `digital signature` | `client auth`, `digital signature` |
 | `spec.duration` | `8760h0m0s` | `8760h0m0s` |
 | `spec.isCA` | omitted (false) | omitted (false) |
-| `spec.request` | PEM CSR: ECDSA P-256, empty subject, exactly one URI SAN equal to the identity URI, no DNS, IP or email SAN | the same, and no requested extension other than the URI SAN |
+| `spec.request` | PEM CSR: ECDSA P-256, P-384 or P-521, empty subject, exactly one URI SAN equal to the identity URI, no DNS, IP or email SAN | the same, and no requested extension other than the URI SAN |
 
 The hub adds its own checks on top: the CSR carries exactly one URI SAN and nothing
 else, the requested name must equal the requesting agent's own identity (or the
@@ -231,7 +231,7 @@ the test missed.
    QR code alongside the plain token. The code contains only the token text, so
    the phone can scan it and paste it into enrollment.
 2. On the machine: `t3-mesh-agent enroll --token <token>`. The agent generates an
-   ECDSA P-256 key locally in a `0600` file, connects to
+   ECDSA P-521 key locally in a `0600` file, connects to
    `mesh.noqer.com` without a client certificate and sends the CSR with the token.
 3. The hub creates the CertificateRequest, waits for it to be issued, and returns
    the certificate and chain. The agent stores them and reconnects with the new
@@ -286,7 +286,7 @@ during a rollover, and `caRevision` its revision. Agents ignore the two `caBundl
 fields (they get the same bundle in `HelloAck`), and a release before device
 enrollment omits them. Any failure is one `{"type":"Reject","body":{"reason":"enroll-failed","detail":"<short text>"}}`
 and a close. The checks run in this order: the CSR is validated first (signature,
-ECDSA P-256 key, empty subject, exactly one URI SAN, no DNS, IP or email SAN, no extra
+ECDSA P-256, P-384 or P-521 key, empty subject, exactly one URI SAN, no DNS, IP or email SAN, no extra
 requested extension for a device), so a malformed request cannot burn a token; then the
 token is redeemed (single use, bound to one identity, which must be the CSR's);
 then the hub's `EnrollAllowed` admits the identity (a configured agent, or a device
@@ -632,7 +632,7 @@ above and the hub allows 10 seconds to read an admitted renewal's body. The call
 - holding the newest leaf the hub issued for its identity, or the immediately
   previous leaf when replaying a renewal reply (`403` otherwise).
 
-The CSR follows the rules of [Device enrollment](#device-enrollment) (ECDSA P-256,
+The CSR follows the rules of [Device enrollment](#device-enrollment) (ECDSA P-256, P-384 or P-521,
 empty subject, exactly one URI SAN, no DNS, IP or email SAN, no other requested
 extension) and must name the caller's own identity. The hub cannot see the old public
 key on this path (only the fingerprint header arrives), so it does not check that the
@@ -1526,7 +1526,7 @@ Traefik middleware lists a kind `agent` identity.
 | Launcher | vetted by self-test in probation; `previous-good` fallback via systemd `OnFailure` / macOS fallback daemon |
 | Direct listener during outage | also requires the cached home gateway MAC; TLS 1.3 only |
 | Enrollment surface | own ALPN, only while a token is outstanding, size and time limits |
-| Device identities | `device-<name>-mesh`, own namespace, listed under `devices`, `client auth` only, ECDSA P-256, 8760h, second approver-policy for the hub's ServiceAccount |
+| Device identities | `device-<name>-mesh`, own namespace, listed under `devices`, `client auth` only, ECDSA P-256 to P-521, 8760h, second approver-policy for the hub's ServiceAccount |
 | Device enrollment | same ALPN and messages as agents; the reply adds the clients CA bundle and revision; `enroll-token --device` |
 | Device renewal | `POST /api/v1/renew`, devices only, limited per identity, with a 10-minute reply replay for the previous leaf and matching key |
 | Device leaves | newest leaf per device on viewer hosts and the API, and pushed to agents; `GET /api/v1/trust` for the clients CA and blocked leaves |

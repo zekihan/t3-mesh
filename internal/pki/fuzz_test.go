@@ -57,7 +57,9 @@ func FuzzValidateCSR(f *testing.F) {
 		}
 
 		key, ok := csr.PublicKey.(*ecdsa.PublicKey)
-		if !ok || key.Curve != elliptic.P256() || len(csr.URIs) != 1 {
+		if !ok ||
+			(key.Curve != elliptic.P256() && key.Curve != elliptic.P384() && key.Curve != elliptic.P521()) ||
+			len(csr.URIs) != 1 {
 			t.Fatal("accepted invalid key or URI")
 		}
 

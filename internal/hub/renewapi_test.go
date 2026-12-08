@@ -492,7 +492,7 @@ func TestRenewRefusesBlockedLeaf(t *testing.T) {
 }
 
 func TestRenewRejectsBadCSRs(t *testing.T) {
-	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +531,7 @@ func TestRenewRejectsBadCSRs(t *testing.T) {
 
 	cases := map[string][]byte{
 		"garbage":  []byte("not a CSR"),
-		"p384 key": raw(p384, &x509.CertificateRequest{URIs: []*url.URL{uri(devPhone)}}),
+		"p224 key": raw(p224, &x509.CertificateRequest{URIs: []*url.URL{uri(devPhone)}}),
 		"rsa key":  raw(rsaKey, &x509.CertificateRequest{URIs: []*url.URL{uri(devPhone)}}),
 		"dns san": raw(
 			key,

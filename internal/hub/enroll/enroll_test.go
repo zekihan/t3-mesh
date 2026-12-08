@@ -766,7 +766,7 @@ func TestAgentReplyAlsoCarriesTrust(t *testing.T) {
 func TestDeviceCSRRejected(t *testing.T) {
 	good := identityURL(t, devPhone)
 
-	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -786,7 +786,7 @@ func TestDeviceCSRRejected(t *testing.T) {
 	}
 
 	cases := map[string][]byte{
-		"p384 key": rawCSR(t, p384, &x509.CertificateRequest{URIs: []*url.URL{good}}),
+		"p224 key": rawCSR(t, p224, &x509.CertificateRequest{URIs: []*url.URL{good}}),
 		"rsa key":  rawCSR(t, rsaKey, &x509.CertificateRequest{URIs: []*url.URL{good}}),
 		"dns san": rawCSR(t, key, &x509.CertificateRequest{
 			URIs: []*url.URL{good}, DNSNames: []string{"a.example"},
