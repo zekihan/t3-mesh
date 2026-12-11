@@ -29,7 +29,9 @@ const (
 	SignatureAsset = "manifest.json.minisig"
 )
 
-// Supported platforms.
+// Platforms this agent builds for. A manifest may also list platforms a newer
+// release added: Validate accepts any well-formed <os>-<arch> name, so an older
+// agent can still verify a manifest that carries a platform it does not know.
 const (
 	PlatformLinuxAMD64  = "linux-amd64"
 	PlatformDarwinARM64 = "darwin-arm64"
@@ -75,7 +77,7 @@ func (man Manifest) Validate() error {
 	seen := map[string]bool{}
 
 	for _, asset := range man.Assets {
-		if asset.Platform != PlatformLinuxAMD64 && asset.Platform != PlatformDarwinARM64 {
+		if !validPlatform(asset.Platform) {
 			return fmt.Errorf("manifest asset: %w %q", errUnknownPlatform, asset.Platform)
 		}
 
@@ -100,6 +102,23 @@ func (man Manifest) Validate() error {
 	}
 
 	return nil
+}
+
+// validPlatform reports whether p has the form <os>-<arch>, both lowercase
+// letters and digits.
+func validPlatform(p string) bool {
+	goos, goarch, ok := strings.Cut(p, "-")
+	if !ok || goos == "" || goarch == "" {
+		return false
+	}
+
+	for _, r := range goos + goarch {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'z') {
+			return false
+		}
+	}
+
+	return true
 }
 
 func validAssetName(n string) bool {

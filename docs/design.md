@@ -987,7 +987,9 @@ in the hub's rules is TCP or is unknown.
 - The agent downloads the release asset for its platform from GitHub releases and
   verifies a minisign signature over a manifest of version, platform, SHA-256 and
   `minStateVersion` (the oldest release that can read the state this release
-  writes). The agent embeds two trusted public keys (current and next). It refuses a
+  writes). A manifest may list platforms the agent does not know, as long as each
+  is a well-formed `<os>-<arch>`: a release adds a platform only after every agent
+  in the fleet runs a version that accepts this. The agent embeds two trusted public keys (current and next). It refuses a
   version lower than the one it runs unless the hub's `Release` message allows a
   rollback, and always refuses a version older than the `minStateVersion` recorded
   in its state directory, whatever the hub says.

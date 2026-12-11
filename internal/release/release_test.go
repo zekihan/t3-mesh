@@ -198,6 +198,24 @@ func TestVerifyManifest(t *testing.T) {
 	}
 }
 
+func TestVerifyManifestFuturePlatform(t *testing.T) {
+	key := newKey(t)
+	good := "a3b3a3b3a3b3a3b3a3b3a3b3a3b3a3b3a3b3a3b3a3b3a3b3a3b3a3b3a3b3a3b3"
+	data := []byte(`{"version":"v1.2.3","minStateVersion":"v1.0.0","assets":[` +
+		`{"platform":"linux-amd64","name":"a","sha256":"` + good + `"},` +
+		`{"platform":"plan9-riscv64","name":"b.exe","sha256":"` + good + `"}]}`)
+
+	man, err := VerifyManifest(data, minisign.Sign(key.priv, data), []minisign.PublicKey{key.pub})
+	if err != nil {
+		t.Fatalf("manifest with a future platform rejected: %v", err)
+	}
+
+	_, ok := man.Asset(PlatformLinuxAMD64)
+	if !ok {
+		t.Error("known platform missing")
+	}
+}
+
 func TestVerifyManifestInvalidContent(t *testing.T) {
 	key := newKey(t)
 	keys := []minisign.PublicKey{key.pub}
@@ -208,6 +226,10 @@ func TestVerifyManifestInvalidContent(t *testing.T) {
 		"badmin":     `{"version":"v1.2.3","minStateVersion":"","assets":[]}`,
 		"platform": `{"version":"v1.2.3","minStateVersion":"v1.0.0",` +
 			`"assets":[{"platform":"windows","name":"a","sha256":"` + good + `"}]}`,
+		"platformcase": `{"version":"v1.2.3","minStateVersion":"v1.0.0",` +
+			`"assets":[{"platform":"Linux-amd64","name":"a","sha256":"` + good + `"}]}`,
+		"platformsep": `{"version":"v1.2.3","minStateVersion":"v1.0.0",` +
+			`"assets":[{"platform":"linux-amd64-v2","name":"a","sha256":"` + good + `"}]}`,
 		"dup": `{"version":"v1.2.3","minStateVersion":"v1.0.0","assets":[` +
 			`{"platform":"linux-amd64","name":"a","sha256":"` + good + `"},` +
 			`{"platform":"linux-amd64","name":"b","sha256":"` + good + `"}]}`,
