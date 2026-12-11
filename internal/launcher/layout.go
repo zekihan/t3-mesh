@@ -12,7 +12,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
+
+	"github.com/zekihan/t3-mesh/internal/fsretry"
 )
 
 const (
@@ -25,9 +26,6 @@ var (
 	errInvalid          = errors.New("invalid")
 	errUnexpectedTarget = errors.New("unexpected target")
 )
-
-// BinaryName is the file name of the agent binary inside a version directory.
-const BinaryName = "t3-mesh-agent"
 
 const (
 	linkCurrent      = "current"
@@ -113,7 +111,7 @@ func (lay Layout) Stage(version, binaryPath string) error {
 		return fmt.Errorf("launcher: chmod staged binary: %w", err)
 	}
 
-	err = os.Rename(tmp, dst)
+	err = fsretry.Rename(tmp, dst)
 	if err != nil {
 		_ = os.Remove(tmp)
 
@@ -151,47 +149,6 @@ func copyFile(src, dst string) (err error) {
 	}
 
 	return nil
-}
-
-// FixVersionModes makes existing owned version directories accessible to local users.
-func (lay Layout) FixVersionModes() error {
-	dir := filepath.Join(lay.Dir, versionsDir)
-
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-
-	if err != nil {
-		return fmt.Errorf("launcher: list versions: %w", err)
-	}
-
-	var errs []error
-
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-
-		info, err := entry.Info()
-		if err != nil {
-			errs = append(errs, err)
-
-			continue
-		}
-
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || int(stat.Uid) != os.Geteuid() {
-			continue
-		}
-
-		err = os.Chmod(filepath.Join(dir, entry.Name()), dirMode)
-		if err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
 }
 
 // SetCurrent atomically points current at a staged version.
@@ -315,7 +272,7 @@ func (lay Layout) Prune(keep int) error {
 }
 
 func (lay Layout) link(name string) (string, error) {
-	target, err := os.Readlink(filepath.Join(lay.Dir, name))
+	target, err := lay.readLink(name)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", fmt.Errorf("%w: %s", ErrNoLink, name)
@@ -324,12 +281,12 @@ func (lay Layout) link(name string) (string, error) {
 		return "", fmt.Errorf("launcher: read link %s: %w", name, err)
 	}
 
-	clean := filepath.Clean(target)
-	if filepath.Dir(clean) != versionsDir {
+	version, ok := lay.linkVersion(target)
+	if !ok {
 		return "", fmt.Errorf("launcher: link %s has %w %q", name, errUnexpectedTarget, target)
 	}
 
-	return filepath.Base(clean), nil
+	return version, nil
 }
 
 func (lay Layout) setLink(name, version string) error {
@@ -343,28 +300,5 @@ func (lay Layout) setLink(name, version string) error {
 		return fmt.Errorf("launcher: version %s is not staged: %w", version, err)
 	}
 
-	tmp := filepath.Join(lay.Dir, "."+name+".tmp")
-
-	_ = os.Remove(tmp)
-
-	err = os.Symlink(filepath.Join(versionsDir, version), tmp)
-	if err != nil {
-		return fmt.Errorf("launcher: create temp link: %w", err)
-	}
-
-	err = setSymlinkMode(tmp)
-	if err != nil {
-		_ = os.Remove(tmp)
-
-		return fmt.Errorf("launcher: set temp link permissions: %w", err)
-	}
-
-	err = os.Rename(tmp, filepath.Join(lay.Dir, name))
-	if err != nil {
-		_ = os.Remove(tmp)
-
-		return fmt.Errorf("launcher: swap link %s: %w", name, err)
-	}
-
-	return nil
+	return lay.swapLink(name, version)
 }

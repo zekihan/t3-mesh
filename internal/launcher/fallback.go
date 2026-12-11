@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// suspectSuffix names the file recording a first stale heartbeat reading.
+const suspectSuffix = ".suspect"
+
 // fallbackReason is recorded for a version the fallback abandons.
 const fallbackReason = "launcher failed after promotion; fallback to previous-good"
 
@@ -29,7 +32,7 @@ func Fallback(
 		return false, err
 	}
 
-	suspectPath := heartbeatPath + ".suspect"
+	suspectPath := heartbeatPath + suspectSuffix
 
 	if !beat.IsZero() && now.Sub(beat) <= maxAge {
 		_ = os.Remove(suspectPath)
@@ -68,6 +71,17 @@ func Fallback(
 	_ = os.Remove(suspectPath)
 
 	return true, nil
+}
+
+// ClearFallbackSuspicion forgets a stale heartbeat reading recorded by Fallback,
+// for a launcher that is stopped on purpose and so writes no heartbeat.
+func ClearFallbackSuspicion(heartbeatPath string) error {
+	err := os.Remove(heartbeatPath + suspectSuffix)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("launcher: clear stale heartbeat: %w", err)
+	}
+
+	return nil
 }
 
 // FallbackAndRecord points known-good and current at previous-good and, when that

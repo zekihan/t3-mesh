@@ -20,8 +20,13 @@ const (
 var errBadHealthFD = errors.New("bad health fd")
 
 // HealthFDEnv names the environment variable that carries the health pipe's
-// file descriptor into the child.
+// file descriptor (a handle value on Windows) into the child.
 const HealthFDEnv = "T3_MESH_HEALTH_FD"
+
+// StopFDEnv names the environment variable that carries the stop pipe's handle
+// into the child on Windows. The launcher closes the pipe to ask the child to
+// stop; see NotifyStop.
+const StopFDEnv = "T3_MESH_STOP_FD"
 
 // Failure kinds for Health.Fail and the outcome file.
 const (
@@ -51,7 +56,7 @@ func OpenHealth() (*Health, error) {
 	}
 
 	fd, err := strconv.Atoi(val)
-	if err != nil || fd < 3 {
+	if err != nil || fd < minHealthFD {
 		return nil, fmt.Errorf("launcher: %w %s %q", errInvalid, HealthFDEnv, val)
 	}
 

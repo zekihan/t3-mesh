@@ -11,9 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/zekihan/t3-mesh/internal/fsretry"
 )
 
 const (
@@ -47,9 +49,13 @@ type Config struct {
 	// ArgsFor, when set, overrides Args per version.
 	ArgsFor func(version string) []string
 	events  func(ev string)
-	// Exec replaces the process image; default syscall.Exec. If it returns,
-	// Run returns its error (nil when a test hook returns nil).
+	// Exec replaces the process image; default syscall.Exec, and on Windows a
+	// function that returns ErrRelaunch. If it returns, Run returns its error (nil
+	// when a test hook returns nil).
 	Exec func(path string, argv, env []string) error
+	// Output receives the child's stdout and stderr; default os.Stdout and
+	// os.Stderr.
+	Output io.Writer
 	// Command builds the child command; default exec.Command.
 	Command  func(binary string, args []string) *exec.Cmd
 	StateDir string
@@ -59,7 +65,7 @@ type Config struct {
 	// ReexecArgs is the launcher's own argument list (without argv[0]) used
 	// when re-executing after promotion; default os.Args[1:].
 	ReexecArgs []string
-	// StopTimeout is the SIGTERM grace before SIGKILL (10 s).
+	// StopTimeout is the grace after a stop request before the child is killed (10 s).
 	StopTimeout time.Duration
 	// MinBackoff and MaxBackoff bound restarts of the known-good (1 s, 1 min).
 	MaxBackoff time.Duration
@@ -103,18 +109,26 @@ func (cfg *Config) defaults() {
 
 	if cfg.Command == nil {
 		cfg.Command = func(binary string, args []string) *exec.Cmd {
-			// Not tied to ctx: stop() gives the child a SIGTERM grace before killing it.
+			// Not tied to ctx: stop() gives the child a grace period before killing it.
 			return exec.CommandContext(context.Background(), binary, args...)
 		}
 	}
 
 	if cfg.Exec == nil {
-		cfg.Exec = syscall.Exec
+		cfg.Exec = defaultExec
 	}
 
 	if cfg.ReexecArgs == nil && len(os.Args) > 1 {
 		cfg.ReexecArgs = os.Args[1:]
 	}
+}
+
+func (cfg *Config) output(fallback *os.File) io.Writer {
+	if cfg.Output != nil {
+		return cfg.Output
+	}
+
+	return fallback
 }
 
 func (cfg *Config) event(ev string) {
@@ -266,7 +280,7 @@ func promoteAndReexec(ctx context.Context, cfg *Config, cur string) error {
 	cfg.event("promoted")
 	cfg.Log.InfoContext(ctx, "Promoted, re-executing launcher", slog.String("version", cur))
 
-	path := cfg.Layout.Dir + "/" + linkKnownGood + "/" + BinaryName
+	path := filepath.Join(cfg.Layout.Dir, linkKnownGood, BinaryName)
 	argv := append([]string{path}, cfg.ReexecArgs...)
 
 	err = cfg.Exec(path, argv, os.Environ())
@@ -336,7 +350,7 @@ func writeJSONAtomic(path string, v any) error {
 		return fmt.Errorf("launcher: write %s: %w", tmp, err)
 	}
 
-	err = os.Rename(tmp, path)
+	err = fsretry.Rename(tmp, path)
 	if err != nil {
 		_ = os.Remove(tmp)
 
@@ -369,22 +383,29 @@ func touchAt(path string, now time.Time) error {
 	return nil
 }
 
-func envWithHealth() []string {
-	var env []string
+// childEnv returns the environment with vars (KEY=value) set, replacing any
+// inherited value of the same keys.
+func childEnv(base, vars []string) []string {
+	env := make([]string, 0, len(base)+len(vars))
 
-	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, HealthFDEnv+"=") {
+	for _, e := range base {
+		key, _, _ := strings.Cut(e, "=")
+		if !slices.ContainsFunc(
+			vars,
+			func(v string) bool { return strings.HasPrefix(v, key+"=") },
+		) {
 			env = append(env, e)
 		}
 	}
 
-	return append(env, HealthFDEnv+"=3")
+	return append(env, vars...)
 }
 
 // childWatch is the state of one supervised child process.
 type childWatch struct {
 	cfg       *Config
 	cmd       *exec.Cmd
+	pipes     *childPipes
 	exitCh    chan error
 	msgs      chan Message
 	deadline  <-chan time.Time
@@ -400,8 +421,9 @@ func failed(start time.Time, reason string) result {
 	return result{kind: resFailed, reason: reason, failure: KindRelease, ran: time.Since(start)}
 }
 
-// childCommand builds the child command with the health pipe as fd 3.
-func childCommand(cfg *Config, version string, pipe *os.File) *exec.Cmd {
+// childCommand builds the child command with the health pipe and, where the
+// platform needs one, the stop pipe attached.
+func childCommand(cfg *Config, version string, health *os.File) (*exec.Cmd, *childPipes, error) {
 	args := cfg.Args
 	if cfg.ArgsFor != nil {
 		args = cfg.ArgsFor(version)
@@ -409,22 +431,26 @@ func childCommand(cfg *Config, version string, pipe *os.File) *exec.Cmd {
 
 	cmd := cfg.Command(cfg.Layout.Binary(version), args)
 
-	cmd.ExtraFiles = []*os.File{pipe}
+	pipes, vars, err := attachPipes(cmd, health)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	if cmd.Env == nil {
-		cmd.Env = envWithHealth()
+		cmd.Env = childEnv(os.Environ(), vars)
 	} else {
-		cmd.Env = append(cmd.Env, HealthFDEnv+"=3")
+		cmd.Env = childEnv(cmd.Env, vars)
 	}
 
 	if cmd.Stdout == nil {
-		cmd.Stdout = os.Stdout
+		cmd.Stdout = cfg.output(os.Stdout)
 	}
 
 	if cmd.Stderr == nil {
-		cmd.Stderr = os.Stderr
+		cmd.Stderr = cfg.output(os.Stderr)
 	}
 
-	return cmd
+	return cmd, pipes, nil
 }
 
 // superviseOnce starts the child and watches it until it ends, fails, is
@@ -440,10 +466,20 @@ func superviseOnce(ctx context.Context, cfg *Config, version string, probation b
 	}
 	defer rd.Close()
 
-	cmd := childCommand(cfg, version, wr)
+	cmd, pipes, err := childCommand(cfg, version, wr)
+	if err != nil {
+		_ = wr.Close()
+
+		cfg.Log.ErrorContext(ctx, "Prepare child", slog.Any("err", err))
+
+		return failed(start, "crash")
+	}
+	defer pipes.close()
 
 	err = cmd.Start()
 	_ = wr.Close()
+
+	pipes.started()
 
 	if err != nil {
 		cfg.Log.ErrorContext(
@@ -459,6 +495,7 @@ func superviseOnce(ctx context.Context, cfg *Config, version string, probation b
 	cw := &childWatch{
 		cfg:       cfg,
 		cmd:       cmd,
+		pipes:     pipes,
 		exitCh:    make(chan error, 1),
 		msgs:      make(chan Message, messageBuffer),
 		start:     start,
@@ -534,7 +571,7 @@ func (cw *childWatch) stop(ctx context.Context) {
 		return
 	}
 
-	_ = cw.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // child may have exited
+	_ = cw.pipes.requestStop(cw.cmd.Process) //nolint:errcheck // child may have exited
 
 	t := time.NewTimer(cw.cfg.StopTimeout)
 	select {
@@ -543,7 +580,7 @@ func (cw *childWatch) stop(ctx context.Context) {
 	case <-t.C:
 		cw.cfg.Log.WarnContext(
 			ctx,
-			"Child ignored SIGTERM, killing",
+			"Child ignored the stop request, killing",
 			slog.String("version", cw.version),
 		)
 

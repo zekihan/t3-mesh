@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -70,7 +69,7 @@ func TestLayout(t *testing.T) {
 	lay := newLayout(t, "1", "2", "3")
 
 	info, err := os.Stat(lay.Binary("1"))
-	if err != nil || info.Mode().Perm() != 0o755 {
+	if err != nil || !stagedMode(info) {
 		t.Fatalf("stage: %v %v", err, info)
 	}
 
@@ -100,8 +99,7 @@ func TestLayout(t *testing.T) {
 	c, _ := lay.Current()
 	wantLink(t, "rollback current", c, "2")
 
-	target, _ := os.Readlink(filepath.Join(lay.Dir, "current"))
-	wantLink(t, "target", target, filepath.Join("versions", "2"))
+	checkLinkTarget(t, lay, "current", "2")
 
 	checkPruneAndFallback(t, lay)
 }
@@ -557,68 +555,32 @@ func TestSelfTest(t *testing.T) {
 	}
 }
 
-func TestVersionDirectoryModes(t *testing.T) {
-	if os.Getenv("T3_TEST_UMASK") == "1" {
-		syscall.Umask(0o077)
+func TestClearFallbackSuspicion(t *testing.T) {
+	lay := newLayout(t, "1", "2")
+	mustNoErr(t, lay.SetCurrent("1"))
+	mustNoErr(t, lay.Promote())
+	mustNoErr(t, lay.SetCurrent("2"))
+	mustNoErr(t, lay.Promote())
 
-		lay := newLayout(t, "one", "two")
-		parent, parentErr := os.Stat(filepath.Join(lay.Dir, versionsDir))
-		mustNoErr(t, parentErr)
+	hb := filepath.Join(t.TempDir(), "hb")
+	now := time.Now()
 
-		if parent.Mode().Perm() != 0o755 {
-			t.Fatalf("versions mode = %o", parent.Mode().Perm())
-		}
-
-		for _, version := range []string{"one", "two"} {
-			dir := filepath.Dir(lay.Binary(version))
-			info, err := os.Stat(dir)
-			mustNoErr(t, err)
-
-			if info.Mode().Perm() != 0o755 {
-				t.Fatalf("%s mode = %o", dir, info.Mode().Perm())
-			}
-
-			mustNoErr(
-				t,
-				os.Chmod(dir, 0o700), //nolint:gosec // test migration of private directories
-			)
-		}
-
-		outside := t.TempDir()
-		mustNoErr(t, os.Chmod(outside, 0o700)) //nolint:gosec // verify symlink target stays private
-		mustNoErr(t, os.Symlink(outside, filepath.Join(lay.Dir, versionsDir, "link")))
-		mustNoErr(t, lay.FixVersionModes())
-
-		for _, version := range []string{"one", "two"} {
-			info, err := os.Stat(filepath.Dir(lay.Binary(version)))
-			mustNoErr(t, err)
-
-			if info.Mode().Perm() != 0o755 {
-				t.Fatalf("fixed mode = %o", info.Mode().Perm())
-			}
-		}
-
-		info, err := os.Stat(outside)
-		mustNoErr(t, err)
-
-		if info.Mode().Perm() != 0o700 {
-			t.Fatalf("symlink target mode = %o", info.Mode().Perm())
-		}
-
-		return
+	// A first stale reading, then the launcher stops on purpose: the suspicion is
+	// cleared, so the next stale reading only records a new one.
+	ok, err := Fallback(lay, t.TempDir(), hb, 5*time.Minute, now)
+	if ok || err != nil {
+		t.Fatalf("first reading: %v %v", ok, err)
 	}
 
-	//nolint:gosec // rerun this test in a separate process
-	cmd := exec.CommandContext(
-		t.Context(),
-		os.Args[0],
-		"-test.run=^TestVersionDirectoryModes$",
-	)
+	mustNoErr(t, ClearFallbackSuspicion(hb))
+	mustNoErr(t, ClearFallbackSuspicion(hb))
 
-	cmd.Env = append(os.Environ(), "T3_TEST_UMASK=1")
+	ok, err = Fallback(lay, t.TempDir(), hb, 5*time.Minute, now.Add(10*time.Minute))
+	if ok || err != nil {
+		t.Fatalf("reading after clear: %v %v", ok, err)
+	}
 
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("subprocess: %v\n%s", err, out)
+	if kg, _ := lay.KnownGood(); kg != "2" {
+		t.Fatalf("known-good = %s, want 2", kg)
 	}
 }

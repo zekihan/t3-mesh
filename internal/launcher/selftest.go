@@ -35,13 +35,13 @@ const SelfTestChildArg = "launcher-selftest-child"
 
 // Behaviors understood by SelfTestChild.
 const (
-	BehaviourOK       = "ok"       // ready, then alive until SIGTERM
-	BehaviourPromote  = "promote"  // ready, alive, promote, alive until SIGTERM
+	BehaviourOK       = "ok"       // ready, then alive until asked to stop
+	BehaviourPromote  = "promote"  // ready, alive, promote, alive until asked to stop
 	BehaviourCrash    = "crash"    // exit 1 immediately
 	BehaviourHang     = "hang"     // ready, then silent
 	BehaviourSilent   = "silent"   // never ready
 	BehaviourFail     = "fail"     // fail message (dependency), then wait
-	BehaviourStubborn = "stubborn" // ready, ignore SIGTERM
+	BehaviourStubborn = "stubborn" // ready, ignore stop requests
 	BehaviourHandover = "handover" // ready, then ask for a restart into current
 )
 
@@ -57,7 +57,7 @@ func SelfTestChild(args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	ctx, stop := NotifyStop(context.Background())
 	defer stop()
 
 	return runBehavior(ctx, health, args[0])
