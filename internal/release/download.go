@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"aead.dev/minisign"
+
+	"github.com/zekihan/t3-mesh/internal/fsretry"
 )
 
 const (
@@ -181,7 +183,7 @@ func (dl *Downloader) Download(
 		return fmt.Errorf("close: %w", err)
 	}
 
-	err = os.Rename(tmp.Name(), destPath)
+	err = fsretry.Rename(tmp.Name(), destPath)
 	if err != nil {
 		return fmt.Errorf("install %s: %w", destPath, err)
 	}

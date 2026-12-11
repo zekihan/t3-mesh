@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -461,7 +462,7 @@ func TestWriteFileAtomic(t *testing.T) {
 	}
 
 	st, err := os.Stat(path)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || modeBits && st.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v %v", st.Mode(), err)
 	}
 
@@ -498,6 +499,10 @@ func issue(
 	return certPEM, chainPEM
 }
 
+// modeBits is false on Windows, where files have no Unix modes and the
+// installer's ACL protects the identity instead.
+var modeBits = runtime.GOOS != "windows"
+
 func mode(t *testing.T, p string) os.FileMode {
 	t.Helper()
 
@@ -507,6 +512,24 @@ func mode(t *testing.T, p string) os.FileMode {
 	}
 
 	return st.Mode().Perm()
+}
+
+func checkStoreModes(t *testing.T, dir string) {
+	t.Helper()
+
+	if !modeBits {
+		return
+	}
+
+	for path, want := range map[string]os.FileMode{
+		dir:                            0o700,
+		filepath.Join(dir, "key.pem"):  0o600,
+		filepath.Join(dir, "cert.pem"): 0o644,
+	} {
+		if m := mode(t, path); m != want {
+			t.Fatalf("%s mode %o, want %o", path, m, want)
+		}
+	}
 }
 
 func TestStoreRoundTrip(t *testing.T) {
@@ -553,17 +576,7 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("id %q", id)
 	}
 
-	if m := mode(t, dir); m != 0o700 {
-		t.Fatalf("dir mode %o", m)
-	}
-
-	if m := mode(t, filepath.Join(dir, "key.pem")); m != 0o600 {
-		t.Fatalf("key mode %o", m)
-	}
-
-	if m := mode(t, filepath.Join(dir, "cert.pem")); m != 0o644 {
-		t.Fatalf("cert mode %o", m)
-	}
+	checkStoreModes(t, dir)
 
 	// A cert for another key is refused.
 	otherCert, otherChain := issue(t, ca, mustKey(t), "agent-devbox")
@@ -575,6 +588,10 @@ func TestStoreRoundTrip(t *testing.T) {
 }
 
 func TestEnsureDirNarrows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no mode bits; the installer's ACL protects the identity")
+	}
+
 	dir := filepath.Join(t.TempDir(), "id")
 
 	err := os.Mkdir(dir, 0o755) //nolint:gosec // test needs wide mode
@@ -587,7 +604,7 @@ func TestEnsureDirNarrows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if m := mode(t, dir); m != 0o700 {
+	if m := mode(t, dir); modeBits && m != 0o700 {
 		t.Fatalf("mode %o", m)
 	}
 }
@@ -624,7 +641,7 @@ func TestPromoteNext(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if m := mode(t, filepath.Join(store.Dir, "next-key.pem")); m != 0o600 {
+	if m := mode(t, filepath.Join(store.Dir, "next-key.pem")); modeBits && m != 0o600 {
 		t.Fatalf("next key mode %o", m)
 	}
 

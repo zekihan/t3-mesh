@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/zekihan/t3-mesh/internal/fsretry"
 	"github.com/zekihan/t3-mesh/internal/proto"
 )
 
@@ -61,7 +62,7 @@ type cacheFile struct {
 // Load reads the cache in dir. A missing file yields an empty cache. A file written
 // by a newer format version is an error, since its contents may be misread.
 func Load(dir string) (*Cache, error) {
-	data, err := os.ReadFile(filepath.Join(dir, fileName))
+	data, err := fsretry.ReadFile(filepath.Join(dir, fileName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return &Cache{FormatVersion: FormatVersion}, nil
 	}
@@ -146,7 +147,7 @@ func Save(dir string, cache *Cache) error {
 		return err
 	}
 
-	err = os.Rename(tmpName, filepath.Join(dir, fileName))
+	err = fsretry.Rename(tmpName, filepath.Join(dir, fileName))
 	if err != nil {
 		_ = os.Remove(tmpName)
 
@@ -175,22 +176,6 @@ func writeSync(file *os.File, data []byte) error {
 	err = file.Close()
 	if err != nil {
 		return fmt.Errorf("state: close temp file: %w", err)
-	}
-
-	return nil
-}
-
-func syncDir(dir string) error {
-	dirFile, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("state: open dir: %w", err)
-	}
-
-	defer func() { _ = dirFile.Close() }()
-
-	err = dirFile.Sync()
-	if err != nil {
-		return fmt.Errorf("state: sync dir: %w", err)
 	}
 
 	return nil

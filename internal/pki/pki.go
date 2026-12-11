@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/zekihan/t3-mesh/internal/fsretry"
 	"github.com/zekihan/t3-mesh/internal/policy"
 )
 
@@ -355,26 +356,10 @@ func WriteFileAtomic(path string, data []byte, mode os.FileMode) (err error) {
 		return fmt.Errorf("pki: close temp file: %w", err)
 	}
 
-	err = os.Rename(tmp.Name(), path)
+	err = fsretry.Rename(tmp.Name(), path)
 	if err != nil {
 		return fmt.Errorf("pki: rename temp file: %w", err)
 	}
 
 	return syncDir(dir)
-}
-
-func syncDir(dir string) error {
-	dirFile, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("pki: open dir: %w", err)
-	}
-
-	defer func() { _ = dirFile.Close() }()
-
-	err = dirFile.Sync()
-	if err != nil {
-		return fmt.Errorf("pki: sync dir: %w", err)
-	}
-
-	return nil
 }

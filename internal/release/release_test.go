@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -304,7 +305,7 @@ func TestFetchAndDownload(t *testing.T) {
 		t.Error("content mismatch")
 	}
 
-	if fi, _ := os.Stat(dest); fi.Mode().Perm() != 0o755 {
+	if fi, _ := os.Stat(dest); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755 {
 		t.Errorf("mode %v", fi.Mode())
 	}
 

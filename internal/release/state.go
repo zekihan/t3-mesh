@@ -10,6 +10,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/zekihan/t3-mesh/internal/fsretry"
 	"github.com/zekihan/t3-mesh/internal/proto"
 )
 
@@ -111,7 +112,7 @@ func (st State) FailedUpdates() []proto.FailedUpdate {
 func LoadState(stateDir string) (State, error) {
 	var st State
 
-	data, err := os.ReadFile(filepath.Join(stateDir, StateFile))
+	data, err := fsretry.ReadFile(filepath.Join(stateDir, StateFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return st, nil
 	}
@@ -182,7 +183,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 		return fmt.Errorf("close %s: %w", path, err)
 	}
 
-	err = os.Rename(name, path)
+	err = fsretry.Rename(name, path)
 	if err != nil {
 		_ = os.Remove(name)
 
@@ -252,7 +253,7 @@ type LauncherOutcome struct { //nolint:govet // JSON field order is the file for
 func IngestLauncherOutcome(stateDir string) error {
 	path := filepath.Join(stateDir, LauncherOutcomeFile)
 
-	data, err := os.ReadFile(path)
+	data, err := fsretry.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

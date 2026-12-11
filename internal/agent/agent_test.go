@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -1652,6 +1653,26 @@ func TestRunWithoutIdentity(t *testing.T) {
 	}
 }
 
+// checkIdentityModes checks the Unix modes of an identity directory and its key.
+// Windows has no modes: the installer's ACL protects the identity there.
+func checkIdentityModes(t *testing.T, dir string) {
+	t.Helper()
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+
+	fi, err := os.Stat(filepath.Join(dir, "key.pem"))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("key mode = %v, %v", fi, err)
+	}
+
+	di, _ := os.Stat(dir)
+	if di.Mode().Perm() != 0o700 {
+		t.Errorf("dir mode = %v", di.Mode().Perm())
+	}
+}
+
 func TestEnroll(t *testing.T) {
 	rig := newHarness(t, func(o *hopts) { o.noIdent = true; o.noStart = true })
 	rig.hub.mu.Lock()
@@ -1686,15 +1707,7 @@ func TestEnroll(t *testing.T) {
 		t.Errorf("identity = %q", id)
 	}
 
-	fi, err := os.Stat(filepath.Join(rig.cfg.Identity.Dir, "key.pem"))
-	if err != nil || fi.Mode().Perm() != 0o600 {
-		t.Errorf("key mode = %v, %v", fi, err)
-	}
-
-	di, _ := os.Stat(rig.cfg.Identity.Dir)
-	if di.Mode().Perm() != 0o700 {
-		t.Errorf("dir mode = %v", di.Mode().Perm())
-	}
+	checkIdentityModes(t, rig.cfg.Identity.Dir)
 
 	// The enrolled identity runs the agent.
 	rig.start()

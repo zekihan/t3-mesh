@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -168,7 +169,7 @@ func TestSaveCreatesDirAndModes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if mode := dirInfo.Mode().Perm(); mode != 0o700 {
+	if mode := dirInfo.Mode().Perm(); runtime.GOOS != "windows" && mode != 0o700 {
 		t.Fatalf("dir mode = %o, want 700", mode)
 	}
 
@@ -177,7 +178,7 @@ func TestSaveCreatesDirAndModes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if mode := fileInfo.Mode().Perm(); mode != 0o600 {
+	if mode := fileInfo.Mode().Perm(); runtime.GOOS != "windows" && mode != 0o600 {
 		t.Fatalf("file mode = %o, want 600", mode)
 	}
 }

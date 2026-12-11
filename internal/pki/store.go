@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/zekihan/t3-mesh/internal/fsretry"
 )
 
 const (
@@ -216,7 +218,7 @@ func (store Store) writeCert(name string, key *ecdsa.PrivateKey, certPEM, chainP
 }
 
 func (store Store) readKey(name string) (*ecdsa.PrivateKey, error) {
-	data, err := os.ReadFile(store.path(name))
+	data, err := fsretry.ReadFile(store.path(name))
 	if err != nil {
 		return nil, fmt.Errorf("pki: read %s: %w", name, err)
 	}
@@ -248,7 +250,7 @@ func (store Store) loadPair(keyName, certName string) (tls.Certificate, *x509.Ce
 }
 
 func (store Store) readCerts(name string) ([]*x509.Certificate, error) {
-	data, err := os.ReadFile(store.path(name))
+	data, err := fsretry.ReadFile(store.path(name))
 	if err != nil {
 		return nil, fmt.Errorf("pki: read %s: %w", name, err)
 	}
@@ -257,7 +259,7 @@ func (store Store) readCerts(name string) ([]*x509.Certificate, error) {
 }
 
 func (store Store) renameSynced(from, to string) error {
-	err := os.Rename(store.path(from), store.path(to))
+	err := fsretry.Rename(store.path(from), store.path(to))
 	if err != nil {
 		return fmt.Errorf("pki: rename %s: %w", from, err)
 	}
