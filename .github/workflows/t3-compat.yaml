@@ -1,8 +1,9 @@
 name: T3 Compatibility
 
 # Runs the hub and an agent in front of a real `t3 serve` (see TestT3Compat in
-# test/integration) for the newest upstream nightly and for the nightly the
-# machines run, and keeps one issue open while either breaks.
+# test/integration) for the newest upstream nightly, for the nightly the
+# machines run and for the newest stable release (the Windows desktop app runs
+# stable), and keeps one issue open while any of them breaks.
 
 on:
   schedule:
@@ -12,7 +13,7 @@ on:
       t3_versions:
         description: >-
           T3 versions to check, separated by commas or spaces (for example
-          0.1.11-nightly.20261118.4890). Empty checks the latest nightly and the deployed one.
+          0.1.11-nightly.20261118.4890). Empty checks the latest nightly, the deployed one and the latest stable.
           A run with versions given does not open or close the issue.
         type: string
         default: ""
@@ -28,7 +29,7 @@ env:
   # The fork whose newest release names the nightly the stack and the machines track,
   # on a `t3mesh-base: v<version>` line of its body.
   DEPLOYED_REPO: zekihan/t3code
-  ISSUE_TITLE: T3 nightly compatibility
+  ISSUE_TITLE: T3 compatibility
 
 jobs:
   versions:
@@ -73,15 +74,23 @@ jobs:
             fi
             add "$latest" latest
 
-            # The deployed nightly is optional: without it only the latest is checked.
+            # The deployed nightly is optional: without it the others are still checked.
             body=$(gh api "repos/${DEPLOYED_REPO}/releases/latest" --jq .body || true)
             deployed=$(sed -n 's/^t3mesh-base: v\{0,1\}\([^[:space:]]*\)[[:space:]]*$/\1/p' <<<"$body" | head -n 1)
             if [[ ! "$deployed" =~ $shape ]]; then
-              echo "::warning::no t3mesh-base in the newest ${DEPLOYED_REPO} release; checking the latest nightly only"
+              echo "::warning::no t3mesh-base in the newest ${DEPLOYED_REPO} release; skipping the deployed nightly"
             elif ! npm view "t3@${deployed}" version >/dev/null 2>&1; then
-              echo "::warning::the deployed nightly ${deployed} is not on npm; checking the latest nightly only"
+              echo "::warning::the deployed nightly ${deployed} is not on npm; skipping it"
             else
               add "$deployed" deployed
+            fi
+
+            # The latest stable is optional too: the Windows desktop app runs it.
+            stable=$(npm view t3@latest version || true)
+            if [[ ! "$stable" =~ $shape ]]; then
+              echo "::warning::npm reports the latest stable as '$stable'; skipping it"
+            else
+              add "$stable" stable
             fi
           fi
 
