@@ -152,9 +152,13 @@ func newInstall(t *testing.T) launcher.Layout {
 		}
 	}
 
-	links := map[string]string{"known-good": "v2", "previous-good": "v1", "current": "v2"}
-	for name, v := range links {
-		err := os.Symlink(filepath.Join("versions", v), filepath.Join(dir, name))
+	// known-good and current at v2, previous-good at v1.
+	for _, v := range []string{"v1", "v2"} {
+		err := layout.SetCurrent(v)
+		if err == nil {
+			err = layout.Promote()
+		}
+
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,5 +249,19 @@ func TestFallbackHeartbeatNoChange(t *testing.T) {
 	kg, err := layout.KnownGood()
 	if err != nil || kg != "v2" {
 		t.Fatalf("known-good = %q, %v; want unchanged v2", kg, err)
+	}
+}
+
+func TestFallbackServiceNeedsHeartbeat(t *testing.T) {
+	layout := newInstall(t)
+
+	err := run([]string{"fallback", "--install-dir", layout.Dir, "--service", "t3-mesh-agent"})
+	if !errors.Is(err, errServiceFlag) {
+		t.Errorf("fallback --service without --heartbeat = %v, want %v", err, errServiceFlag)
+	}
+
+	kg, err := layout.KnownGood()
+	if err != nil || kg != "v2" {
+		t.Errorf("known-good = %q, %v; want unchanged v2", kg, err)
 	}
 }

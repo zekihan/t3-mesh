@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -47,7 +48,7 @@ const usage = `usage: t3-mesh-agent <subcommand> [flags]
   launcher --config <path>                  supervise the agent from the install layout
   launcher --self-test                      check the launcher and exit
   enroll --config <path> --token <token>    obtain an identity from the hub
-  fallback --install-dir <dir> [--heartbeat <path> [--heartbeat-max-age <dur>]]
+  fallback --install-dir <dir> [--heartbeat <path> [--heartbeat-max-age <dur>] [--service <name>]]
                                             repoint known-good at previous-good
   status [--json] [--socket <path>]         show the running agent state
   doctor [--json] [--config <path>]         check this machine
@@ -55,16 +56,17 @@ const usage = `usage: t3-mesh-agent <subcommand> [flags]
 `
 
 var (
-	errUsage      = errors.New("missing subcommand (see -h)")
-	errSubcommand = errors.New("unknown subcommand")
-	errArguments  = errors.New("unexpected arguments")
-	errRequired   = errors.New("is required")
-	errSelfTest   = errors.New("--self-test takes no --config")
-	errNotSetUp   = errors.New("install dir is not set up, run the installer first")
-	errHeartbeat  = errors.New("--heartbeat needs a non-empty path")
-	errMaxAgeFlag = errors.New("--heartbeat-max-age needs --heartbeat")
-	errMaxAge     = errors.New("--heartbeat-max-age must be positive")
-	errFault      = errors.New("injected fault")
+	errUsage       = errors.New("missing subcommand (see -h)")
+	errSubcommand  = errors.New("unknown subcommand")
+	errArguments   = errors.New("unexpected arguments")
+	errRequired    = errors.New("is required")
+	errSelfTest    = errors.New("--self-test takes no --config")
+	errNotSetUp    = errors.New("install dir is not set up, run the installer first")
+	errHeartbeat   = errors.New("--heartbeat needs a non-empty path")
+	errMaxAgeFlag  = errors.New("--heartbeat-max-age needs --heartbeat")
+	errMaxAge      = errors.New("--heartbeat-max-age must be positive")
+	errServiceFlag = errors.New("--service needs --heartbeat")
+	errFault       = errors.New("injected fault")
 )
 
 func main() {
@@ -157,7 +159,7 @@ func runAgent(args []string) error {
 
 	log := newLogger(logLevel)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := launcher.NotifyStop(context.Background())
 	defer stop()
 
 	agt, err := agent.New(agent.Options{
@@ -242,12 +244,20 @@ func launcherCmd(args []string) error {
 		return fmt.Errorf("launcher: %w", err)
 	}
 
-	err = launcher.Run(ctx, launcher.Config{
-		Layout:     layout,
-		StateDir:   cfg.StateDir,
-		Args:       []string{"run", "--config", *configPath},
-		Log:        newLogger(logLevel),
-		ReexecArgs: args,
+	err = runSupervisor(ctx, cfg, func(ctx context.Context, out io.Writer) error {
+		log := newLogger(logLevel)
+		if out != nil {
+			log = newLoggerTo(out, logLevel)
+		}
+
+		return launcher.Run(ctx, launcher.Config{
+			Layout:     layout,
+			StateDir:   cfg.StateDir,
+			Args:       []string{"run", "--config", *configPath},
+			Log:        log,
+			Output:     out,
+			ReexecArgs: args,
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("launcher: %w", err)
@@ -354,6 +364,12 @@ func fallbackCmd(args []string) error {
 		defaultHeartbeatMaxAge,
 		"age after which the heartbeat counts as stale",
 	)
+	service := fs.String(
+		"service",
+		"",
+		"Windows service running the launcher; with --heartbeat, do nothing while it is "+
+			"stopped on purpose",
+	)
 
 	err := fs.Parse(args)
 	if err != nil {
@@ -390,6 +406,8 @@ func fallbackCmd(args []string) error {
 			return fmt.Errorf("fallback: %w", errHeartbeat)
 		case flagsSet["heartbeat-max-age"]:
 			return fmt.Errorf("fallback: %w", errMaxAgeFlag)
+		case flagsSet["service"]:
+			return fmt.Errorf("fallback: %w", errServiceFlag)
 		}
 
 		err = launcher.FallbackAndRecord(layout, *stateDir, time.Now())
@@ -409,7 +427,43 @@ func fallbackCmd(args []string) error {
 		return fmt.Errorf("fallback: %w", errMaxAge)
 	}
 
-	repointed, err := launcher.Fallback(layout, *stateDir, *heartbeat, *maxAge, time.Now())
+	return fallbackOnHeartbeat(log, layout, *stateDir, *heartbeat, *maxAge, *service)
+}
+
+// fallbackOnHeartbeat repoints the install once the launcher heartbeat has been
+// stale for long enough, unless service names a Windows service that is stopped
+// on purpose.
+func fallbackOnHeartbeat(
+	log *slog.Logger,
+	layout launcher.Layout,
+	stateDir, heartbeat string,
+	maxAge time.Duration,
+	service string,
+) error {
+	if service != "" {
+		stopped, err := stoppedOnPurpose(service)
+		if err != nil {
+			return fmt.Errorf("fallback: %w", err)
+		}
+
+		// A stopped service writes no heartbeat. Forget the suspicion so a later
+		// start is judged afresh.
+		if stopped {
+			err = launcher.ClearFallbackSuspicion(heartbeat)
+			if err != nil {
+				return fmt.Errorf("fallback: %w", err)
+			}
+
+			log.Info(
+				"Service is stopped on purpose, nothing to do",
+				slog.String("service", service),
+			)
+
+			return nil
+		}
+	}
+
+	repointed, err := launcher.Fallback(layout, stateDir, heartbeat, maxAge, time.Now())
 	if err != nil {
 		return fmt.Errorf("fallback: %w", err)
 	}
@@ -418,7 +472,7 @@ func fallbackCmd(args []string) error {
 		log.Info(
 			"Nothing to do",
 			slog.String("install", layout.Dir),
-			slog.String("heartbeat", *heartbeat),
+			slog.String("heartbeat", heartbeat),
 		)
 
 		return nil
@@ -427,14 +481,18 @@ func fallbackCmd(args []string) error {
 	log.Info(
 		"Known-good and current now point at previous-good",
 		slog.String("install", layout.Dir),
-		slog.String("heartbeat", *heartbeat),
+		slog.String("heartbeat", heartbeat),
 	)
 
 	return nil
 }
 
 func newLogger(level slog.Level) *slog.Logger {
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
+	return newLoggerTo(os.Stdout, level)
+}
+
+func newLoggerTo(out io.Writer, level slog.Level) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: level}))
 }
 
 func parseLogLevel(s string) (slog.Level, error) {

@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/zekihan/t3-mesh/internal/proto"
 )
 
@@ -20,8 +18,7 @@ func TestLocalStatusWithoutHub(t *testing.T) {
 		opts.noStart = true
 	})
 
-	// Use a short path even when macOS puts the test temp directory under /var/folders.
-	dir, err := os.MkdirTemp("/tmp", "t3mesh-") //nolint:usetesting // short Unix socket path
+	dir, err := socketTempDir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,30 +55,6 @@ func TestLocalStatusWithoutHub(t *testing.T) {
 
 	checkSocketAccess(t, path)
 	checkReadOnlyProtocol(t, path)
-}
-
-func checkSocketAccess(t *testing.T, path string) {
-	t.Helper()
-
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0o660 {
-		t.Errorf("socket mode = %v", info.Mode())
-	}
-
-	var stat unix.Stat_t
-
-	err = unix.Lstat(path, &stat)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if int(stat.Gid) != os.Getegid() {
-		t.Errorf("socket gid = %d, want %d", stat.Gid, os.Getegid())
-	}
 }
 
 func checkReadOnlyProtocol(t *testing.T, path string) {

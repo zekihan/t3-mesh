@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net"
 	"os"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -37,14 +36,6 @@ type doctorCheck struct {
 	Name   string `json:"name"`
 	State  string `json:"state"`
 	Detail string `json:"detail"`
-}
-
-func defaultConfigPath() string {
-	if runtime.GOOS == "darwin" {
-		return "/Library/Application Support/t3-mesh/agent.yaml"
-	}
-
-	return "/etc/t3-mesh/agent.yaml"
 }
 
 func doctorCmd(args []string) error {
@@ -93,8 +84,12 @@ func checkResult(name, detail string, err error) doctorCheck {
 		return doctorCheck{Name: name, State: checkPass, Detail: detail}
 	}
 
-	if os.Geteuid() != 0 && errors.Is(err, os.ErrPermission) {
-		return doctorCheck{Name: name, State: checkSkip, Detail: "skipped (needs root)"}
+	if !privileged() && errors.Is(err, os.ErrPermission) {
+		return doctorCheck{
+			Name:   name,
+			State:  checkSkip,
+			Detail: "skipped (needs " + privilegedName + ")",
+		}
 	}
 
 	return doctorCheck{Name: name, State: checkFail, Detail: err.Error()}
@@ -122,7 +117,7 @@ func runDoctor(ctx context.Context, configPath, socket string) []doctorCheck {
 		checks = append(checks, checkResult("serve "+name, target, err))
 	}
 
-	if os.Geteuid() != 0 && errors.Is(socketErr, os.ErrPermission) {
+	if !privileged() && errors.Is(socketErr, os.ErrPermission) {
 		checks = append(checks, checkResult("port ownership", "", socketErr))
 	} else {
 		checks = append(checks, checkPorts(cfg, status)...)
@@ -151,7 +146,7 @@ func checkInstalledVersion(layout launcher.Layout, name, version string, err err
 	}
 
 	info, err := os.Stat(layout.Binary(version))
-	if err == nil && (!info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0) {
+	if err == nil && (!info.Mode().IsRegular() || !executable(info)) {
 		err = errNotSetUp
 	}
 

@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -101,9 +100,8 @@ func startT3(t *testing.T, bin string) *t3Server {
 	cmd.Env = t3Env()
 	cmd.Stdout = srv.log
 	cmd.Stderr = srv.log
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// Stop the whole group, which holds anything a launcher script started.
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	inGroup(cmd)
 	cmd.WaitDelay = t3StopTimeout
 
 	err := cmd.Start()
@@ -149,20 +147,6 @@ func t3Env() []string {
 	}
 
 	return env
-}
-
-// stopGroup ends the process group of pid, which includes any child a launcher
-// script started.
-func stopGroup(pid int, exited <-chan struct{}) {
-	_ = syscall.Kill(-pid, syscall.SIGTERM)
-
-	select {
-	case <-exited:
-	case <-time.After(t3StopTimeout):
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
-
-		<-exited
-	}
 }
 
 func (srv *t3Server) waitReady(ctx context.Context, exited <-chan struct{}) error {

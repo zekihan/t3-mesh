@@ -11,10 +11,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"runtime"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/zekihan/t3-mesh/internal/proto"
@@ -25,22 +23,12 @@ const (
 	socketRetry        = 5 * time.Second
 	maxLocalStatus     = 1 << 20
 	maxStatusClients   = 8
-	statusSocketMode   = 0o660
 )
 
 var (
 	errSocketOccupied = errors.New("status socket path is occupied")
 	errStatusRequest  = errors.New("expected a status request")
 )
-
-// DefaultStatusSocket returns the installed agent's local socket path.
-func DefaultStatusSocket() string {
-	if runtime.GOOS == "darwin" {
-		return "/var/run/t3-mesh/agent.sock"
-	}
-
-	return "/run/t3-mesh/agent.sock"
-}
 
 type LocalStatus struct {
 	Revisions         CachedRevisions  `json:"cachedRevisions"`
@@ -139,11 +127,7 @@ func listenStatus(ctx context.Context, path string) (net.Listener, error) {
 		return nil, fmt.Errorf("listen on status socket: %w", err)
 	}
 
-	err = os.Chown(path, -1, os.Getegid())
-	if err == nil {
-		err = os.Chmod(path, statusSocketMode)
-	}
-
+	err = setSocketPermissions(path)
 	if err != nil {
 		_ = ln.Close()
 
@@ -167,7 +151,7 @@ func removeStaleSocket(ctx context.Context, path string, info os.FileInfo) error
 		return errSocketOccupied
 	}
 
-	if !errors.Is(err, syscall.ECONNREFUSED) {
+	if !isConnRefused(err) {
 		return fmt.Errorf("check existing socket: %w", err)
 	}
 
