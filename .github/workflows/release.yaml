@@ -201,6 +201,7 @@ jobs:
           gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes \
             dist/t3-mesh-agent-linux-amd64 \
             dist/t3-mesh-agent-darwin-arm64 \
+            dist/t3-mesh-agent-windows-amd64.exe \
             dist/manifest.json \
             dist/manifest.json.minisig
           gh release edit "$tag" --draft=false

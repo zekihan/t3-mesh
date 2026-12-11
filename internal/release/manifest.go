@@ -33,8 +33,9 @@ const (
 // release added: Validate accepts any well-formed <os>-<arch> name, so an older
 // agent can still verify a manifest that carries a platform it does not know.
 const (
-	PlatformLinuxAMD64  = "linux-amd64"
-	PlatformDarwinARM64 = "darwin-arm64"
+	PlatformLinuxAMD64   = "linux-amd64"
+	PlatformDarwinARM64  = "darwin-arm64"
+	PlatformWindowsAMD64 = "windows-amd64"
 )
 
 // Asset is one platform binary in a release.

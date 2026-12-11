@@ -5,7 +5,7 @@
 # usage: scripts/make-manifest.sh <version> [dir] [min-state-version-file]
 #
 #   version                 release tag, e.g. v0.1.0
-#   dir                     directory holding t3-mesh-agent-<os>-<arch> (default: dist);
+#   dir                     directory holding t3-mesh-agent-<os>-<arch>[.exe] (default: dist);
 #                           manifest.json is written there
 #   min-state-version-file  default: MIN_STATE_VERSION in the repo root
 #
@@ -40,13 +40,14 @@ sha256() {
   fi
 }
 
-platforms=(linux-amd64 darwin-arm64)
+platforms=(linux-amd64 darwin-arm64 windows-amd64)
 out=${dir}/manifest.json
 {
   printf '{"version":"%s","minStateVersion":"%s","assets":[' "$version" "$min_state"
   sep=
   for platform in "${platforms[@]}"; do
     name=t3-mesh-agent-${platform}
+    [[ $platform == windows-* ]] && name+=.exe
     if [[ ! -f ${dir}/${name} ]]; then
       echo "missing asset: ${dir}/${name}" >&2
       exit 1

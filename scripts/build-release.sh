@@ -6,7 +6,7 @@
 #   version  release tag, e.g. v0.1.0 (injected as main.version)
 #   out-dir  default: dist
 #
-# Names match internal/release: t3-mesh-agent-<os>-<arch>.
+# Names match internal/release: t3-mesh-agent-<os>-<arch>, with .exe on Windows.
 # Set T3_MESH_TRUSTED_KEYS to a comma-separated list of minisign public keys to
 # override the compiled-in trusted keys at link time.
 set -euo pipefail
@@ -44,10 +44,12 @@ if [[ -f FAULT ]]; then
 fi
 
 export CGO_ENABLED=0
-for platform in linux-amd64 darwin-arm64; do
+for platform in linux-amd64 darwin-arm64 windows-amd64; do
   goos=${platform%-*}
   goarch=${platform#*-}
-  echo "building t3-mesh-agent-${platform}" >&2
+  name=t3-mesh-agent-${platform}
+  [[ $goos == windows ]] && name+=.exe
+  echo "building ${name}" >&2
   GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "$ldflags" \
-    -o "${out}/t3-mesh-agent-${platform}" ./cmd/t3-mesh-agent
+    -o "${out}/${name}" ./cmd/t3-mesh-agent
 done

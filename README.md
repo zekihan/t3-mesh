@@ -9,7 +9,7 @@ The Android app that connects to the mesh with client certificates is planned in
 
 - `cmd/t3-mesh-hub`: the hub, shipped as a distroless container image.
 - `cmd/t3-mesh-agent`: the agent (`launcher`, `run`, `enroll`, `fallback`, `status`, `doctor`, `version`),
-  shipped as static binaries for linux/amd64 and darwin/arm64.
+  shipped as static binaries for linux/amd64, darwin/arm64 and windows/amd64.
 
 ## Build and test
 
@@ -29,7 +29,7 @@ Download the binary and check it against the manifest (the agent verifies the
 signature itself on every later update):
 
 ```sh
-v=v0.1.0; os=linux-amd64   # or darwin-arm64
+v=v0.1.0; os=linux-amd64   # or darwin-arm64, or windows-amd64 with .exe after each binary name
 curl -fLO https://github.com/zekihan/t3-mesh/releases/download/$v/t3-mesh-agent-$os
 curl -fLO https://github.com/zekihan/t3-mesh/releases/download/$v/manifest.json
 curl -fLO https://github.com/zekihan/t3-mesh/releases/download/$v/manifest.json.minisig
