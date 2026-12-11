@@ -974,6 +974,37 @@ in the hub's rules is TCP or is unknown.
   case; revocation covers the rest.
 - No cgo is needed, so all binaries build with `CGO_ENABLED=0`. On macOS, Go uses
   the system resolver and certificate verifier through libSystem without cgo.
+- **Windows:** the agent runs as the service `t3-mesh-agent` under the virtual
+  account `NT SERVICE\t3-mesh-agent`, with everything in `%ProgramData%\t3-mesh`.
+  Unix modes do not exist there: the installer sets ACLs instead. SYSTEM and
+  Administrators own the tree, the service account may modify `install`, `state`,
+  `identity`, `run` and `logs`, the identity directory is closed to everyone else,
+  and the installing user may read the rest and use the status socket in `run`.
+  - The install links are directory junctions, which need no privilege. A
+    directory cannot be renamed over another, so a swap moves the old junction to
+    `<name>.old` before renaming the new one into place, and a reader falls back to
+    `.old` if a crash came in between.
+  - The health pipe reaches the child as an inherited handle whose value is in
+    `T3_MESH_HEALTH_FD`. Windows has no SIGTERM, so a second inherited pipe,
+    `T3_MESH_STOP_FD`, asks the child to stop: the launcher closes it and the child
+    shuts down on end of file. A launcher that dies closes it too, so the child
+    never outlives its launcher.
+  - A process cannot replace its own image, so after a promotion the launcher
+    exits with service-specific code 1 and the service manager's recovery actions
+    (restart on every non-zero exit, `failureflag` set) start the binary
+    `known-good` now points at. A launcher error exits with code 2 and is
+    restarted the same way.
+  - The fallback is a scheduled task running every 5 minutes as SYSTEM, with the
+    heartbeat rule of macOS. A service can also be stopped on purpose, which
+    leaves no heartbeat either, so the task does nothing while the service is
+    stopped with exit code 0.
+  - Directory fsync does not exist; NTFS journals the rename itself. A rename
+    over, or a read of, a file another handle holds open (a reader, an antivirus
+    scan) fails, so the agent retries both for up to 2 seconds.
+  - Network changes come from `NotifyIpInterfaceChange`,
+    `NotifyUnicastIpAddressChange` and `NotifyRouteChange2`; the gateway MAC from
+    `GetIpForwardTable2` and `GetIpNetEntry2`.
+  - The service log is `logs\agent.log`, rotated at 10 MiB.
 - **macOS risks to prove on z-mac (M1, and again after a self-update in M4):**
   Local Network privacy may block LAN dials from a non-root LaunchDaemon; the
   application firewall may drop inbound direct connections to a binary whose ad-hoc

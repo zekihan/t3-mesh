@@ -49,15 +49,24 @@ sudo packaging/linux/install.sh --binary ./t3-mesh-agent-linux-amd64 --version $
 sudo packaging/darwin/install.sh --binary ./t3-mesh-agent-darwin-arm64 --version $v --name agent-z-mac
 ```
 
+```powershell
+# Windows (elevated PowerShell): service t3-mesh-agent as NT SERVICE\t3-mesh-agent,
+# everything in %ProgramData%\t3-mesh, config %ProgramData%\t3-mesh\agent.yaml
+powershell -ExecutionPolicy Bypass -File packaging\windows\install.ps1 `
+  -Binary .\t3-mesh-agent-windows-amd64.exe -Version $v -Name agent-z-win
+```
+
 Edit the generated config (`links`, `direct`; see the design for the fields). The
 installer enables the service but starts it only once the machine is enrolled.
+On Windows, `packaging\windows\uninstall.ps1` removes the service, its fallback
+task, firewall rule and PATH entry, and with `-Purge` the data directory too.
 
 With `direct` enabled, the agent also listens for enrolled devices (the Android app) on
 `direct.devices.port`, 27443 unless set, under the same home gate; set
 `direct.devices.enabled: false` to switch it off. Both listeners bind only addresses
 inside the hub's `homeCIDRs`, so let the LAN reach TCP 27400 and 27443 on the host
 firewall (for example an nftables input rule on Linux, and the application firewall on
-macOS). See [Direct device access](docs/design.md#direct-device-access).
+macOS; the Windows installer adds a Windows Firewall rule for the local subnet). See [Direct device access](docs/design.md#direct-device-access).
 
 ## Link to SSH on a peer
 
@@ -101,7 +110,8 @@ See [Homelab changes](docs/design.md#homelab-changes).
 
 ## Check an agent locally
 
-The installer makes `t3-mesh-agent` available at `/usr/local/bin/t3-mesh-agent`.
+The installer makes `t3-mesh-agent` available at `/usr/local/bin/t3-mesh-agent`
+(on Windows, `%ProgramData%\t3-mesh\install\current` is added to the machine PATH).
 
 Run `t3-mesh-agent status` for the live tunnel, direct path, listeners,
 certificate, update state and service checks, even while the hub is unreachable.
@@ -114,7 +124,9 @@ that require root are skipped when permissions are missing.
 
 The installers grant the login user access through the service group
 (`t3mesh` on Linux, `_t3mesh` on macOS). Log out and back in for the group
-membership to take effect. On an existing install, rerun the updated installer
+membership to take effect. On Windows the installer grants the installing user
+access to the socket directory instead. The service logs to
+`%ProgramData%\t3-mesh\logs\agent.log`, rotated at 10 MiB. On an existing install, rerun the updated installer
 to provision the socket directory and grant access.
 
 ## Enroll an agent
@@ -132,6 +144,15 @@ to provision the socket directory and grant access.
    sudo -u t3mesh /var/lib/t3-mesh/install/known-good/t3-mesh-agent \
      enroll --config /etc/t3-mesh/agent.yaml --token <token>
    sudo systemctl start t3-mesh-agent          # macOS: sudo launchctl bootstrap system /Library/LaunchDaemons/com.noqer.t3-mesh-agent.plist
+   ```
+
+   On Windows, from an elevated PowerShell (the identity directory's ACL gives
+   the service access to the files enrollment writes):
+
+   ```powershell
+   & "$env:ProgramData\t3-mesh\install\known-good\t3-mesh-agent.exe" `
+     enroll --config "$env:ProgramData\t3-mesh\agent.yaml" --token <token>
+   Start-Service t3-mesh-agent
    ```
 
 ## Enroll a device
