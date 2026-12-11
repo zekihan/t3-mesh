@@ -63,6 +63,15 @@ jobs:
           version: v2.15.0
           skip-cache: true
 
+      - name: golangci-lint (Windows)
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        env:
+          GOOS: windows
+          GOARCH: amd64
+        with:
+          version: v2.15.0
+          skip-cache: true
+
       - name: Check for vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
@@ -78,6 +87,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/build"
           GOOS=linux GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/build/t3-mesh-agent-linux-amd64" ./cmd/t3-mesh-agent
           GOOS=darwin GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/build/t3-mesh-agent-darwin-arm64" ./cmd/t3-mesh-agent
+          GOOS=windows GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/build/t3-mesh-agent-windows-amd64.exe" ./cmd/t3-mesh-agent
           GOOS=linux GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/build/t3-mesh-hub-linux-amd64" ./cmd/t3-mesh-hub
 
       - name: Check packaging scripts
@@ -90,3 +100,41 @@ jobs:
 
       - name: Verify clean tree
         run: git diff --exit-code
+
+  # The agent on Windows: every package but the hub, which ships only as a Linux
+  # container. Includes the in-process hub and agents integration test.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check Out The Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Test
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages=$(go list ./... | grep -v -e /internal/hub -e /cmd/t3-mesh-hub)
+          # shellcheck disable=SC2086 # one argument per package
+          go test -vet=all -count=1 $packages
+
+      - name: Check packaging scripts
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($script in Get-ChildItem packaging/windows/*.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$null, [ref]$errors) | Out-Null
+            foreach ($e in $errors) { Write-Error "$($script.Name): $($e.Message)" -ErrorAction Continue; $failed = $true }
+          }
+          if ($failed) { exit 1 }
