@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   decide:
-    uses: zekihan/release-workflows/.github/workflows/decide.yaml@8cd3377cfa39dc87b853d593888bd9f9acccd107 # main
+    uses: zekihan/release-workflows/.github/workflows/decide.yaml@2a93632f4084531318021b38d737d441c2f9ce6d # main
     permissions:
       contents: read
       actions: read
@@ -42,7 +42,7 @@ jobs:
     needs:
       - decide
       - checks
-    uses: zekihan/release-workflows/.github/workflows/image.yaml@8cd3377cfa39dc87b853d593888bd9f9acccd107 # main
+    uses: zekihan/release-workflows/.github/workflows/image.yaml@2a93632f4084531318021b38d737d441c2f9ce6d # main
     permissions:
       contents: read
       packages: write
@@ -215,7 +215,7 @@ jobs:
       - publish
       - agent-release
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-    uses: zekihan/release-workflows/.github/workflows/release.yaml@8cd3377cfa39dc87b853d593888bd9f9acccd107 # main
+    uses: zekihan/release-workflows/.github/workflows/release.yaml@2a93632f4084531318021b38d737d441c2f9ce6d # main
     permissions:
       contents: write
       packages: write
