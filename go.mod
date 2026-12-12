@@ -3,7 +3,7 @@ module github.com/zekihan/t3-mesh
 go 1.27.5
 
 require (
-	aead.dev/minisign v0.3.0
+	aead.dev/minisign v0.4.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/hashicorp/yamux v0.1.2
 	github.com/piglig/go-qr v1.1.0
