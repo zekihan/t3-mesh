@@ -73,7 +73,7 @@ jobs:
           skip-cache: true
 
       - name: Check for vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
       # Includes the in-process hub and agents integration test, which must pass
       # before every release.
