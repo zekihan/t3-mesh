@@ -52,7 +52,7 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.15.0
+          version: v2.16.0
 
       - name: golangci-lint (Darwin)
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -60,7 +60,7 @@ jobs:
           GOOS: darwin
           GOARCH: arm64
         with:
-          version: v2.15.0
+          version: v2.16.0
           skip-cache: true
 
       - name: golangci-lint (Windows)
@@ -69,7 +69,7 @@ jobs:
           GOOS: windows
           GOARCH: amd64
         with:
-          version: v2.15.0
+          version: v2.16.0
           skip-cache: true
 
       - name: Check for vulnerabilities
