@@ -135,7 +135,7 @@ jobs:
       - name: Install minisign
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
-          GOBIN="$RUNNER_TEMP/bin" go install aead.dev/minisign/cmd/minisign@v0.3.0
+          GOBIN="$RUNNER_TEMP/bin" go install aead.dev/minisign/cmd/minisign@v0.4.0
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Sign manifest
         env:
