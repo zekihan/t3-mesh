@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	qrcode "github.com/piglig/go-qr"
+	qrcode "github.com/piglig/go-qr/v2"
 )
 
 func TestTerminalQRContainsOnlyToken(t *testing.T) {
@@ -44,7 +44,7 @@ func TestTerminalQRContainsOnlyToken(t *testing.T) {
 	}
 
 	got, err := qrcode.Decode(img)
-	if err != nil || got != token {
-		t.Fatalf("decoded %q, err = %v", got, err)
+	if err != nil || got.Text != token {
+		t.Fatalf("decoded %+v, err = %v", got, err)
 	}
 }
