@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode"
 
-	qrcode "github.com/piglig/go-qr"
+	qrcode "github.com/piglig/go-qr/v2"
 
 	"github.com/zekihan/t3-mesh/internal/hub/enroll"
 )
@@ -163,7 +163,11 @@ func dash(value string) string {
 }
 
 func printTokenQR(w io.Writer, token string) error {
-	code, err := qrcode.EncodeText(token, qrcode.Low)
+	code, err := qrcode.Encode(
+		token,
+		qrcode.WithECC(qrcode.ECCLow),
+		qrcode.WithSimpleSegmentation(),
+	)
 	if err != nil {
 		return fmt.Errorf("encode enrollment token QR: %w", err)
 	}
