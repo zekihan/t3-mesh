@@ -86,7 +86,11 @@ func (env *devEnv) fakeT3() *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-From-T3", "yes")
 
-		_ = json.NewEncoder(w).Encode(seenRequest{Header: r.Header, Host: r.Host, Path: r.URL.Path})
+		err := json.NewEncoder(w).
+			Encode(seenRequest{Header: r.Header, Host: r.Host, Path: r.URL.Path})
+		if err != nil {
+			env.t.Error(err)
+		}
 	})
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, _ *http.Request) {
 		env.hits.Add(1)

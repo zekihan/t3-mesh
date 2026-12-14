@@ -84,3 +84,21 @@ func TestVersionDirectoryModes(t *testing.T) {
 		t.Fatalf("subprocess: %v\n%s", err, out)
 	}
 }
+
+func TestStateFileModes(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	outcome := filepath.Join(dir, OutcomeFile)
+	heartbeat := filepath.Join(dir, HeartbeatFile)
+
+	mustNoErr(t, writeJSONAtomic(outcome, Outcome{Version: "one"}))
+	mustNoErr(t, touch(heartbeat))
+
+	for path, want := range map[string]os.FileMode{dir: 0o700, outcome: 0o600, heartbeat: 0o600} {
+		info, err := os.Stat(path)
+		mustNoErr(t, err)
+
+		if info.Mode().Perm() != want {
+			t.Errorf("%s mode = %o, want %o", path, info.Mode().Perm(), want)
+		}
+	}
+}

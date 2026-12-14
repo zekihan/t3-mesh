@@ -110,6 +110,16 @@ func tokenFile(t *testing.T, content string) string {
 
 const crPath = "/apis/cert-manager.io/v1/namespaces/mtls-pki/certificaterequests"
 
+// encodeJSON writes v as a JSON response body.
+func encodeJSON(t *testing.T, w http.ResponseWriter, v any) {
+	t.Helper()
+
+	err := json.NewEncoder(w).Encode(v)
+	if err != nil {
+		t.Error(err)
+	}
+}
+
 func TestIssuePollsToReady(t *testing.T) {
 	certPEM, fp := testCert(t, "leaf")
 	caPEM, _ := testCert(t, "ca")
@@ -155,7 +165,7 @@ func TestIssuePollsToReady(t *testing.T) {
 				}
 			}
 
-			_ = json.NewEncoder(w).Encode(resp)
+			encodeJSON(t, w, resp)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL)
 			w.WriteHeader(http.StatusNotFound)
@@ -225,7 +235,7 @@ func TestIssueRetriesTransientPollErrors(t *testing.T) {
 			case 2:
 				http.Error(w, "busy", http.StatusTooManyRequests)
 			default:
-				_ = json.NewEncoder(w).Encode(&certificateRequest{
+				encodeJSON(t, w, &certificateRequest{
 					Metadata: objectMeta{Name: name},
 					Status: crStatus{
 						Certificate: certPEM,
@@ -344,7 +354,7 @@ func TestIssueDenied(t *testing.T) {
 						return
 					}
 
-					_ = json.NewEncoder(w).Encode(map[string]any{
+					encodeJSON(t, w, map[string]any{
 						"metadata": map[string]any{"name": "x"},
 						"status":   map[string]any{"conditions": []any{cond}},
 					})
@@ -433,7 +443,7 @@ func TestNewestOrdering(t *testing.T) {
 
 			return body
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{
+		encodeJSON(t, w, map[string]any{"items": []any{
 			item("b", "2026-03-01T00:00:00Z", newPEM),
 			item("a", "2026-01-01T00:00:00Z", oldPEM),
 			item("c", "2026-04-01T00:00:00Z", nil),
@@ -599,7 +609,7 @@ func pruneServer(
 				})
 			}
 
-			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+			encodeJSON(t, w, map[string]any{"items": items})
 		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, crPath+"/"):
 			name := strings.TrimPrefix(r.URL.Path, crPath+"/")
 			deleted = append(deleted, name)
@@ -738,7 +748,7 @@ func newRecordingAPI(t *testing.T) *recordingAPI {
 			return
 		}
 
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		encodeJSON(t, w, map[string]any{
 			"metadata": map[string]any{"name": "cr-1"},
 			"status": map[string]any{
 				"certificate": api.cert,

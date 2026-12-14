@@ -3,6 +3,7 @@ package logfile
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -51,5 +52,32 @@ func TestRotate(t *testing.T) {
 	_, err = file.Write([]byte("x"))
 	if err == nil {
 		t.Fatal("write after close accepted")
+	}
+}
+
+func TestOpenModes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix permission bits")
+	}
+
+	dir := filepath.Join(t.TempDir(), "logs")
+	path := filepath.Join(dir, "agent.log")
+
+	file, err := Open(path, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = file.Close()
+
+	for name, want := range map[string]os.FileMode{dir: 0o700, path: 0o600} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if info.Mode().Perm() != want {
+			t.Errorf("%s mode = %o, want %o", name, info.Mode().Perm(), want)
+		}
 	}
 }

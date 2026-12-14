@@ -90,6 +90,7 @@ func (lay Layout) FixVersionModes() error {
 			continue
 		}
 
+		//nolint:gosec // login users run the agent CLI from version dirs
 		err = os.Chmod(filepath.Join(dir, entry.Name()), dirMode)
 		if err != nil {
 			errs = append(errs, err)

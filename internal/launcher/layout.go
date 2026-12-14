@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	dirMode    = 0o755
-	binaryMode = 0o755
-	fileMode   = 0o644
+	dirMode       = 0o755
+	binaryMode    = 0o755
+	stateDirMode  = 0o700
+	stateFileMode = 0o600
 )
 
 var (
@@ -72,13 +73,13 @@ func (lay Layout) Stage(version, binaryPath string) error {
 
 	dir := filepath.Join(lay.Dir, versionsDir, version)
 
-	err = os.MkdirAll(dir, dirMode)
+	err = os.MkdirAll(dir, dirMode) //nolint:gosec // login users run the agent CLI from here
 	if err != nil {
 		return fmt.Errorf("launcher: create version dir: %w", err)
 	}
 
 	for _, path := range []string{filepath.Dir(dir), dir} {
-		err = os.Chmod(path, dirMode)
+		err = os.Chmod(path, dirMode) //nolint:gosec // login users run the agent CLI from here
 		if err != nil {
 			return fmt.Errorf("launcher: chmod version dir: %w", err)
 		}
@@ -87,7 +88,7 @@ func (lay Layout) Stage(version, binaryPath string) error {
 	dst := lay.Binary(version)
 	tmp := dst + ".tmp"
 
-	err = os.Chmod(binaryPath, binaryMode)
+	err = os.Chmod(binaryPath, binaryMode) //nolint:gosec // binary is run by login users
 	if err != nil {
 		return fmt.Errorf("launcher: chmod staged binary: %w", err)
 	}
@@ -104,7 +105,7 @@ func (lay Layout) Stage(version, binaryPath string) error {
 		_ = os.Remove(binaryPath)
 	}
 
-	err = os.Chmod(tmp, binaryMode)
+	err = os.Chmod(tmp, binaryMode) //nolint:gosec // binary is run by login users
 	if err != nil {
 		_ = os.Remove(tmp)
 
@@ -131,7 +132,7 @@ func copyFile(src, dst string) (err error) {
 
 	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 
-	out, err := os.OpenFile(dst, flags, binaryMode)
+	out, err := os.OpenFile(dst, flags, binaryMode) //nolint:gosec // binary is run by login users
 	if err != nil {
 		return fmt.Errorf("launcher: create %s: %w", dst, err)
 	}

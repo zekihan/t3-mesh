@@ -109,7 +109,7 @@ func (lay Layout) swapLink(name, version string) error {
 
 // createJunction makes link a directory junction to the absolute path target.
 func createJunction(link, target string) error {
-	err := os.Mkdir(link, dirMode)
+	err := os.Mkdir(link, dirMode) //nolint:gosec // Windows ignores the mode; ACLs are inherited
 	if err != nil {
 		return fmt.Errorf("create %s: %w", link, err)
 	}

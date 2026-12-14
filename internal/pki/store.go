@@ -47,7 +47,7 @@ func (store Store) EnsureDir() error {
 		return fmt.Errorf("pki: create identity dir: %w", err)
 	}
 
-	err = os.Chmod(store.Dir, dirMode)
+	err = os.Chmod(store.Dir, dirMode) //nolint:gosec // 0700 dir is owner-only; G302 assumes a file
 	if err != nil {
 		return fmt.Errorf("pki: chmod identity dir: %w", err)
 	}

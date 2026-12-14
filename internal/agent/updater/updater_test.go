@@ -113,7 +113,8 @@ func newEnv(t *testing.T) *env {
 		v, name := parts[0], parts[1]
 		bin := []byte("binary " + v)
 		sum := sha256.Sum256(bin)
-		mj, _ := json.Marshal(
+
+		mj, err := json.Marshal(
 			release.Manifest{Version: v, MinStateVersion: "v1.0.0", Assets: []release.Asset{
 				{
 					Platform: "linux-amd64",
@@ -122,6 +123,12 @@ func newEnv(t *testing.T) *env {
 				},
 			}},
 		)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 
 		switch name {
 		case release.ManifestAsset:
@@ -150,7 +157,7 @@ func (testEnv *env) stage(t *testing.T, version string) {
 
 	path := filepath.Join(testEnv.dir, "bin-"+version)
 
-	err := os.WriteFile(path, []byte("x"), execMode)
+	err := os.WriteFile(path, []byte("x"), execMode) //nolint:gosec // test binary is executable
 	if err != nil {
 		t.Fatal(err)
 	}
