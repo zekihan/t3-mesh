@@ -753,11 +753,14 @@ func (nd *node) startT3(name string) {
 	mux.HandleFunc("/headers", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		_ = json.NewEncoder(w).Encode(struct {
+		err := json.NewEncoder(w).Encode(struct {
 			Header http.Header `json:"headers"`
 			Host   string      `json:"host"`
 			Method string      `json:"method"`
 		}{Header: r.Header, Host: r.Host, Method: r.Method})
+		if err != nil {
+			nd.m.t.Error(err)
+		}
 	})
 	// /ws echoes what follows an upgrade.
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, _ *http.Request) {
