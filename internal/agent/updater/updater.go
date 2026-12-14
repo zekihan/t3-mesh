@@ -611,6 +611,7 @@ func (updater *Updater) install(ctx context.Context, rel proto.Release) error {
 		return fmt.Errorf("fetch manifest: %w", err)
 	}
 
+	//nolint:gosec // the install tree holds the binary login users run
 	err = os.MkdirAll(updater.o.Layout.Dir, installDirMode)
 	if err != nil {
 		return fmt.Errorf("create install dir: %w", err)

@@ -137,6 +137,7 @@ func (dl *Downloader) Download(
 
 	dir := filepath.Dir(destPath)
 
+	//nolint:gosec // dest is in the install tree, which login users run the CLI from
 	err = os.MkdirAll(dir, dirMode)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)

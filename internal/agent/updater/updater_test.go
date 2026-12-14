@@ -150,7 +150,7 @@ func (testEnv *env) stage(t *testing.T, version string) {
 
 	path := filepath.Join(testEnv.dir, "bin-"+version)
 
-	err := os.WriteFile(path, []byte("x"), execMode)
+	err := os.WriteFile(path, []byte("x"), execMode) //nolint:gosec // test binary is executable
 	if err != nil {
 		t.Fatal(err)
 	}

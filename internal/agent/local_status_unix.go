@@ -27,6 +27,7 @@ func setSocketPermissions(path string) error {
 		return err //nolint:wrapcheck // listenStatus adds context
 	}
 
+	//nolint:gosec // group access is how login users in the service group query status
 	return os.Chmod(path, statusSocketMode) //nolint:wrapcheck // listenStatus adds context
 }
 
