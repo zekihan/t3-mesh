@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	dirMode  = 0o755
-	fileMode = 0o644
+	dirMode  = 0o700
+	fileMode = 0o600
 )
 
 // File appends to path and, once a write would take it past maxSize bytes,

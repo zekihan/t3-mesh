@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	dirMode    = 0o755
-	binaryMode = 0o755
-	fileMode   = 0o644
+	dirMode       = 0o755
+	binaryMode    = 0o755
+	stateDirMode  = 0o700
+	stateFileMode = 0o600
 )
 
 var (

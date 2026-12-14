@@ -533,6 +533,31 @@ func TestStateMinVersionAndEmpty(t *testing.T) {
 	}
 }
 
+func TestSaveStateModes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix permission bits")
+	}
+
+	dir := filepath.Join(t.TempDir(), "state")
+	file := filepath.Join(dir, StateFile)
+
+	err := SaveState(dir, State{MinStateVersion: "v1.0.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for path, want := range map[string]os.FileMode{dir: 0o700, file: 0o600} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if info.Mode().Perm() != want {
+			t.Errorf("%s mode = %o, want %o", path, info.Mode().Perm(), want)
+		}
+	}
+}
+
 func TestIngestLauncherOutcome(t *testing.T) {
 	dir := t.TempDir()
 

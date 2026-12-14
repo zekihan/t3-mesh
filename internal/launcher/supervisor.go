@@ -338,14 +338,14 @@ func writeJSONAtomic(path string, v any) error {
 		return fmt.Errorf("launcher: encode %s: %w", path, err)
 	}
 
-	err = os.MkdirAll(filepath.Dir(path), dirMode)
+	err = os.MkdirAll(filepath.Dir(path), stateDirMode)
 	if err != nil {
 		return fmt.Errorf("launcher: create state dir: %w", err)
 	}
 
 	tmp := path + ".tmp"
 
-	err = os.WriteFile(tmp, data, fileMode)
+	err = os.WriteFile(tmp, data, stateFileMode)
 	if err != nil {
 		return fmt.Errorf("launcher: write %s: %w", tmp, err)
 	}
@@ -365,7 +365,7 @@ func touch(path string) error {
 }
 
 func touchAt(path string, now time.Time) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, fileMode)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, stateFileMode)
 	if err != nil {
 		return fmt.Errorf("launcher: touch %s: %w", path, err)
 	}
@@ -597,7 +597,7 @@ func (cw *childWatch) heartbeat(ctx context.Context) {
 		return
 	}
 
-	err := os.MkdirAll(cw.cfg.StateDir, dirMode)
+	err := os.MkdirAll(cw.cfg.StateDir, stateDirMode)
 	if err == nil {
 		err = touch(filepath.Join(cw.cfg.StateDir, HeartbeatFile))
 		if err != nil {

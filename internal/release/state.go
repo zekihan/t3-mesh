@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	stateDirMode  = 0o700
 	stateFileMode = 0o600
 )
 
@@ -142,7 +143,7 @@ func SaveState(stateDir string, s State) error {
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 
-	err := os.MkdirAll(dir, dirMode)
+	err := os.MkdirAll(dir, stateDirMode)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
