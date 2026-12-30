@@ -7,7 +7,7 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/hashicorp/yamux v0.1.2
 	github.com/piglig/go-qr/v2 v2.7.0
-	github.com/zekihan/go-commons v1.6.1
+	github.com/zekihan/go-commons v1.7.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
