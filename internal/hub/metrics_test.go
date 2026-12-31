@@ -1,11 +1,16 @@
 package hub
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/zekihan/go-commons/metrics"
 )
 
 func scrapeOps(t *testing.T, handler http.Handler, path string) (int, string) {
@@ -45,6 +50,46 @@ func TestOpsServesMetrics(t *testing.T) {
 			t.Errorf("metrics missing %q:\n%s", want, body)
 		}
 	}
+}
+
+func TestMeshGaugesFollowSessionChanges(t *testing.T) {
+	server := &Server{machines: map[string]*machineState{}, metrics: metrics.New(), now: time.Now}
+	handler := server.OpsHandler()
+	check := func(connected, streams int) {
+		t.Helper()
+
+		code, body := scrapeOps(t, handler, "/metrics")
+		if code != http.StatusOK {
+			t.Fatalf("metrics = %d, want 200", code)
+		}
+
+		lines := strings.Split(body, "\n")
+		for _, want := range []string{
+			fmt.Sprintf("t3mesh_connected_machines %d", connected),
+			fmt.Sprintf("t3mesh_open_streams %d", streams),
+		} {
+			if !slices.Contains(lines, want) {
+				t.Errorf("metrics missing %q", want)
+			}
+		}
+	}
+
+	check(0, 0)
+
+	first := &session{machine: "test", id: 1}
+	first.streams.Store(2)
+	server.register(first)
+	check(1, 2)
+
+	next := &session{machine: "test", id: 2}
+	next.streams.Store(1)
+	server.register(next)
+	check(1, 3)
+
+	server.unregister(first)
+	check(1, 1)
+	server.unregister(next)
+	check(0, 0)
 }
 
 func TestOpsMiddlewareCountsByRoute(t *testing.T) {
