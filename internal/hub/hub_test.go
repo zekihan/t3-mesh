@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -977,6 +978,57 @@ func TestRelayAllowedAndDenied(t *testing.T) {
 	if _, reply := open(arch, "t3.nowhere"); reply.OK {
 		t.Fatal("relay to unknown target allowed")
 	}
+}
+
+type shutdownListener chan struct{}
+
+func (ln shutdownListener) Accept() (net.Conn, error) {
+	<-ln
+
+	return nil, net.ErrClosed
+}
+
+func (ln shutdownListener) Close() error {
+	close(ln)
+
+	return nil
+}
+
+func (shutdownListener) Addr() net.Addr { return nil }
+
+func TestReadinessClearsBeforeDraining(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		server := &Server{sweepInt: time.Hour}
+		drain := make(chan struct{})
+
+		server.wg.Go(func() { <-drain })
+
+		done := make(chan error, 1)
+		go func() { done <- server.ServeTunnels(ctx, make(shutdownListener)) }()
+
+		synctest.Wait()
+
+		if !server.ready.Load() {
+			t.Error("hub was not ready while accepting")
+		}
+
+		cancel()
+		synctest.Wait()
+
+		if server.ready.Load() {
+			t.Error("hub still ready after accepting stopped, while waiting for workers")
+		}
+
+		close(drain)
+
+		err := <-done
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestNewestSessionWins(t *testing.T) {
