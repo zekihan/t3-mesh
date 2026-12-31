@@ -15,6 +15,45 @@ import (
 	"github.com/zekihan/t3-mesh/internal/tunnel"
 )
 
+func TestRegisterOrdersSessionsByAcceptance(t *testing.T) {
+	now := time.Unix(100, 0)
+	server := &Server{machines: map[string]*machineState{}, now: func() time.Time { return now }}
+
+	latest := &session{
+		machine: "test", accepted: now, id: 2,
+		hello: proto.Hello{Version: "v2.0.0", Services: []string{"t3"}, DirectPort: 1234},
+	}
+	server.register(latest)
+
+	// Earlier accepts may reach register later, including within one clock tick.
+	server.register(&session{machine: "test", accepted: now, id: 1})
+
+	if server.liveSession("test") != latest {
+		t.Error("a delayed registration won the tie over the later accept")
+	}
+
+	for i := 2; i < maxSessionsPerMachine; i++ {
+		accepted := now.Add(-time.Duration(i) * time.Second)
+		server.register(&session{machine: "test", accepted: accepted})
+	}
+
+	oldest := &session{machine: "test", accepted: now.Add(-time.Minute)}
+
+	evicted := server.register(oldest)
+	if len(evicted) != 1 || evicted[0] != oldest {
+		t.Error("session limit did not evict the earliest accept")
+	}
+
+	if server.liveSession("test") != latest {
+		t.Error("a delayed registration replaced the newest session")
+	}
+
+	state := server.machines["test"]
+	if state.version != latest.hello.Version || state.lastPort != latest.hello.DirectPort {
+		t.Errorf("unexpected announcement: version %q, port %d", state.version, state.lastPort)
+	}
+}
+
 type rejectionPipe struct {
 	net.Conn
 

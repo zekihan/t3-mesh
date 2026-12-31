@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -223,13 +224,21 @@ func (server *Server) register(sess *session) []*session {
 	defer server.mu.Unlock()
 
 	state := server.machineLocked(sess.machine)
-	state.sessions = append(state.sessions, sess)
+
+	// Concurrent accepts can reach registration out of order.
+	index, _ := slices.BinarySearchFunc(state.sessions, sess, func(a, b *session) int {
+		return cmp.Or(a.accepted.Compare(b.accepted), cmp.Compare(a.id, b.id))
+	})
+	state.sessions = slices.Insert(state.sessions, index, sess)
+
 	state.lastSeen = server.now()
-	state.version = sess.hello.Version
-	state.announced = sess.hello.Services
-	state.lastLANAddrs = slices.Clone(sess.hello.LANAddrs)
-	state.lastPort = sess.hello.DirectPort
-	state.certNotAfter = sess.notAfter
+	if state.newestLive() == sess {
+		state.version = sess.hello.Version
+		state.announced = sess.hello.Services
+		state.lastLANAddrs = slices.Clone(sess.hello.LANAddrs)
+		state.lastPort = sess.hello.DirectPort
+		state.certNotAfter = sess.notAfter
+	}
 
 	var superseded []*session
 
