@@ -41,9 +41,13 @@ func TestRegisterOrdersSessionsByAcceptance(t *testing.T) {
 
 	oldest := &session{machine: "test", accepted: now.Add(-time.Minute)}
 
-	evicted := server.register(oldest)
-	if len(evicted) != 1 || evicted[0] != oldest {
-		t.Error("session limit did not evict the earliest accept")
+	evicted, registered := server.register(oldest)
+	if registered || len(evicted) != 0 {
+		t.Error("delayed registration displaced an existing newer session")
+	}
+
+	if slices.Contains(server.allSessions(), oldest) {
+		t.Error("already displaced registration was published as a hub session")
 	}
 
 	if server.liveSession("test") != latest {
@@ -58,6 +62,15 @@ func TestRegisterOrdersSessionsByAcceptance(t *testing.T) {
 			state.lastReport.version,
 			state.lastPort,
 		)
+	}
+
+	first := state.sessions[0]
+	replacement := &session{machine: "test", accepted: now.Add(time.Second)}
+
+	evicted, registered = server.register(replacement)
+	if !registered || len(evicted) != 1 || evicted[0] != first ||
+		server.liveSession("test") != replacement {
+		t.Error("a later registration did not displace the oldest live session")
 	}
 }
 

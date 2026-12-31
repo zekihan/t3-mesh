@@ -231,7 +231,7 @@ func (server *Server) machineLocked(name string) *machineState {
 	return m
 }
 
-func (server *Server) register(sess *session) []*session {
+func (server *Server) register(sess *session) ([]*session, bool) {
 	server.mu.Lock()
 	defer server.mu.Unlock()
 
@@ -241,6 +241,10 @@ func (server *Server) register(sess *session) []*session {
 	index, _ := slices.BinarySearchFunc(state.sessions, sess, func(a, b *session) int {
 		return cmp.Or(a.accepted.Compare(b.accepted), cmp.Compare(a.id, b.id))
 	})
+	if len(state.sessions)-index >= maxSessionsPerMachine {
+		return nil, false
+	}
+
 	state.sessions = slices.Insert(state.sessions, index, sess)
 
 	sess.report = sessionReport{version: sess.hello.Version, announced: sess.hello.Services}
@@ -259,7 +263,7 @@ func (server *Server) register(sess *session) []*session {
 		superseded = slices.Clone(state.sessions[:len(state.sessions)-maxSessionsPerMachine])
 	}
 
-	return superseded
+	return superseded, true
 }
 
 func (server *Server) unregister(c *session) {
@@ -416,10 +420,17 @@ func (server *Server) serveSession(
 	sess.id = server.nextID
 	server.mu.Unlock()
 
-	for _, old := range server.register(sess) {
-		old.reject(
-			proto.Reject{Reason: proto.RejectOther, Detail: "too many sessions for this machine"},
-		)
+	limit := proto.Reject{Reason: proto.RejectOther, Detail: "too many sessions for this machine"}
+
+	superseded, registered := server.register(sess)
+	if !registered {
+		rejectHello(ctx, conn, ymx, ctrl, limit)
+
+		return
+	}
+
+	for _, old := range superseded {
+		old.reject(limit)
 	}
 
 	defer sess.close(errSessionEnded)
