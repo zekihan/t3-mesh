@@ -39,11 +39,12 @@ func (agent *Agent) sendStatus() {
 
 func (agent *Agent) buildStatus() proto.Status {
 	agent.mu.Lock()
+	cachedRelease := agent.cache.Release
 	st := proto.Status{
 		Version:             agent.version,
 		Warnings:            append(slices.Clone(agent.warnings), agent.exposureWarnings...),
 		Services:            slices.Clone(agent.services),
-		ReleaseRevision:     agent.cache.Release.Revision,
+		ReleaseRevision:     cachedRelease.Revision,
 		RulesRevision:       agent.cache.Rules.Revision,
 		RevocationRevision:  agent.cache.Revocations.Revision,
 		TrustBundleRevision: agent.cache.TrustBundle.Revision,
@@ -68,8 +69,8 @@ func (agent *Agent) buildStatus() proto.Status {
 	if agent.upd != nil {
 		st.FailedUpdates = agent.upd.FailedUpdates()
 
-		if rev := agent.upd.LastAppliedRelease(); rev != "" {
-			st.ReleaseRevision = rev
+		if cachedRelease.Version != st.Version {
+			st.ReleaseRevision = agent.upd.LastAppliedRelease()
 		}
 	}
 
