@@ -25,7 +25,7 @@ const (
 // /readyz and /metrics.
 func (server *Server) OpsHandler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", server.metrics.Handler())
+	mux.Handle("GET /metrics", server.metricsHandler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		//nolint:errcheck // best-effort response; the client may already be gone
 		_, _ = w.Write([]byte("ok\n"))
@@ -133,21 +133,11 @@ func (server *Server) serveStatus(w http.ResponseWriter, req *http.Request) {
 		doc.ConfigError = err.Error()
 	}
 
-	connected, streams := 0, int64(0)
-
 	server.mu.Lock()
 	for name, mc := range snap.Machines {
-		status := server.machineStatusLocked(snap, name, mc, now)
-		if status.Connected {
-			connected++
-		}
-
-		streams += status.OpenStreams
-		doc.Machines[name] = status
+		doc.Machines[name] = server.machineStatusLocked(snap, name, mc, now)
 	}
 	server.mu.Unlock()
-
-	server.observeMesh(connected, streams)
 
 	w.Header().Set("Content-Type", "application/json")
 
@@ -186,9 +176,10 @@ func (server *Server) machineStatusLocked(
 	}
 
 	live := ms.newestLive()
+	report := ms.report(live)
 	out.Connected = live != nil
 	out.Sessions = len(ms.sessions)
-	out.Version = ms.version
+	out.Version = report.version
 	out.CertNotAfter = ptrTime(ms.certNotAfter)
 
 	for _, c := range ms.sessions {
@@ -208,13 +199,13 @@ func (server *Server) machineStatusLocked(
 
 	configured := snap.Services(name)
 	out.ServiceHealth = serviceHealthOf(configured, live)
-	missing, unexpected := serviceDiff(ms.announced, configured)
+	missing, unexpected := serviceDiff(report.announced, configured)
 	out.Services = servicesStatus{
-		Configured: configured, Announced: nonNil(ms.announced),
+		Configured: configured, Announced: nonNil(report.announced),
 		Missing: nonNil(missing), Unexpected: nonNil(unexpected),
 	}
 
-	if st := ms.status; st != nil {
+	if st := report.status; st != nil {
 		out.DirectSessions = st.DirectSessions
 		out.DeviceSessions = st.DeviceSessions
 		out.Acked = ackedStatus{
@@ -232,10 +223,10 @@ func (server *Server) machineStatusLocked(
 
 	out.Alerts = map[string]bool{
 		"exposed":      live != nil && len(live.exposureWarnings) > 0,
-		"disconnected": server.disconnectedLocked(mc, ms, now),
+		"disconnected": server.disconnectedLocked(mc, ms, live, now),
 		"cert-expiry":  certExpiring(ms, now),
 		"update-failed": func() bool {
-			f, _ := server.updateFailedLocked(snap, ms, now)
+			f, _ := server.updateFailedLocked(snap, ms, live, now)
 
 			return f
 		}(),
@@ -270,9 +261,10 @@ func nonNilFU(in []proto.FailedUpdate) []proto.FailedUpdate {
 func (server *Server) disconnectedLocked(
 	mc hubconfig.Machine,
 	ms *machineState,
+	live *session,
 	now time.Time,
 ) bool {
-	if ms.newestLive() != nil {
+	if live != nil {
 		return false
 	}
 
@@ -299,11 +291,13 @@ func normVersion(v string) string { return strings.TrimPrefix(strings.TrimSpace(
 func (server *Server) updateFailedLocked(
 	snap *hubconfig.Snapshot,
 	ms *machineState,
+	live *session,
 	now time.Time,
 ) (bool, string) {
 	desired := snap.ReleaseFor(ms.name).Version
+	report := ms.report(live)
 
-	if st := ms.status; st != nil {
+	if st := report.status; st != nil {
 		for _, fu := range st.FailedUpdates {
 			if normVersion(fu.Version) == normVersion(desired) {
 				return true, fmt.Sprintf(
@@ -315,8 +309,7 @@ func (server *Server) updateFailedLocked(
 		}
 	}
 
-	live := ms.newestLive()
-	if live == nil || ms.version == "" || normVersion(ms.version) == normVersion(desired) {
+	if live == nil || report.version == "" || normVersion(report.version) == normVersion(desired) {
 		return false, ""
 	}
 
@@ -328,7 +321,7 @@ func (server *Server) updateFailedLocked(
 	if now.Sub(since) > versionLagAfter {
 		return true, fmt.Sprintf(
 			"agent runs %s, desired %s for over %s",
-			ms.version,
+			report.version,
 			desired,
 			versionLagAfter,
 		)
@@ -358,7 +351,7 @@ func (server *Server) serveAlert(w http.ResponseWriter, r *http.Request) {
 			switch name {
 			case "agent-" + mname + "-disconnected":
 				known = true
-				firing = server.disconnectedLocked(mc, ms, now)
+				firing = server.disconnectedLocked(mc, ms, ms.newestLive(), now)
 				reason = "agent not connected"
 			case "agent-" + mname + "-exposed":
 				known = true
@@ -373,7 +366,7 @@ func (server *Server) serveAlert(w http.ResponseWriter, r *http.Request) {
 				reason = "certificate expires " + ms.certNotAfter.UTC().Format(statusTimeFormat)
 			case "agent-" + mname + "-update-failed":
 				known = true
-				firing, reason = server.updateFailedLocked(snap, ms, now)
+				firing, reason = server.updateFailedLocked(snap, ms, ms.newestLive(), now)
 			}
 		}
 		server.mu.Unlock()

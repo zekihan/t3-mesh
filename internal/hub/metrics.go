@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"net/http"
+
 	"github.com/zekihan/go-commons/metrics"
 )
 
@@ -18,9 +20,30 @@ func (server *Server) MetricsRegistry() *metrics.Registry {
 	return server.metrics
 }
 
-// observeMesh publishes aggregate mesh totals. Only totals are exported:
-// per-machine values would turn machine identities into label cardinality.
-func (server *Server) observeMesh(connected int, openStreams int64) {
-	server.metrics.Gauge(metricConnectedMachines, nil).Set(float64(connected))
-	server.metrics.Gauge(metricOpenStreams, nil).Set(float64(openStreams))
+func (server *Server) metricsHandler() http.Handler {
+	connected := server.metrics.Gauge(metricConnectedMachines, nil)
+	streams := server.metrics.Gauge(metricOpenStreams, nil)
+	handler := server.metrics.Handler()
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var machines, openStreams int64
+
+		server.mu.Lock()
+		for _, state := range server.machines {
+			if state.newestLive() != nil {
+				machines++
+			}
+
+			// A retiring session can still have streams open.
+			for _, sess := range state.sessions {
+				openStreams += sess.streams.Load()
+			}
+		}
+
+		connected.Set(float64(machines))
+		streams.Set(float64(openStreams))
+		server.mu.Unlock()
+
+		handler.ServeHTTP(w, r)
+	})
 }

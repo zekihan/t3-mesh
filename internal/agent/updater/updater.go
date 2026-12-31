@@ -393,6 +393,10 @@ func (updater *Updater) helloDone() bool {
 
 // step advances probation to now and reports whether it concluded.
 func (prob *probation) step(ctx context.Context, now time.Time) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+
 	updater := prob.u
 	now = now.Round(0) // compare wall clocks so that suspended time shows up as a gap
 	dt := now.Sub(prob.last)
@@ -434,25 +438,36 @@ func (prob *probation) step(ctx context.Context, now time.Time) bool {
 	}
 
 	netUp := updater.o.Hooks.NetworkUp != nil && updater.o.Hooks.NetworkUp()
-	if netUp && prob.handshake {
-		prob.eligible += dt
-		prob.work(ctx)
-		// Charge active checks to probation, then measure the next idle gap from
-		// the end of this work. Now includes a monotonic clock in production.
-		elapsed := max(0, updater.o.Now().Sub(workStarted))
-		prob.eligible += elapsed
-		prob.last = prob.last.Add(elapsed)
-
-		if prob.complete() {
-			updater.promote()
-
-			return true
-		}
+	if !netUp || !prob.handshake {
+		return false
 	}
 
-	if prob.eligible >= updater.o.ProbationTimeout {
+	prob.eligible += dt
+	prob.work(ctx)
+	// Charge active checks to probation, then measure the next idle gap from
+	// the end of this work. Now includes a monotonic clock in production.
+	elapsed := max(0, updater.o.Now().Sub(workStarted))
+	prob.eligible += elapsed
+	prob.last = prob.last.Add(elapsed)
+
+	return prob.decide(ctx)
+}
+
+func (prob *probation) decide(ctx context.Context) bool {
+	// Shutdown can interrupt the final check. Leave probation for the next start.
+	if ctx.Err() != nil {
+		return false
+	}
+
+	if prob.complete() {
+		prob.u.promote()
+
+		return true
+	}
+
+	if prob.eligible >= prob.u.o.ProbationTimeout {
 		kind, reason := prob.classify()
-		updater.failProbation(reason, kind)
+		prob.u.failProbation(reason, kind)
 
 		return true
 	}

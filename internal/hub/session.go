@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -54,11 +55,23 @@ type machineState struct {
 	lastSeen     time.Time
 	certNotAfter time.Time
 	lastLANAddrs []string
-	version      string
-	announced    []string
-	status       *proto.Status
+	lastReport   sessionReport
 	warnings     []string
 	lastPort     int
+}
+
+type sessionReport struct {
+	status    *proto.Status
+	version   string
+	announced []string
+}
+
+func (m *machineState) report(live *session) *sessionReport {
+	if live != nil {
+		return &live.report
+	}
+
+	return &m.lastReport
 }
 
 func (m *machineState) newestLive() *session {
@@ -81,7 +94,7 @@ type session struct {
 	// What the agent last reported about its listener for enrolled devices,
 	// sanitized; nil while it is not bound. Guarded by server.mu.
 	device           *proto.DeviceListener
-	services         []proto.ServiceHealth // last report from this session, guarded by server.mu
+	report           sessionReport // guarded by server.mu
 	exposureWarnings []string
 	notAfter         time.Time
 	accepted         time.Time
@@ -218,18 +231,31 @@ func (server *Server) machineLocked(name string) *machineState {
 	return m
 }
 
-func (server *Server) register(sess *session) []*session {
+func (server *Server) register(sess *session) ([]*session, bool) {
 	server.mu.Lock()
 	defer server.mu.Unlock()
 
 	state := server.machineLocked(sess.machine)
-	state.sessions = append(state.sessions, sess)
+
+	// Concurrent accepts can reach registration out of order.
+	index, _ := slices.BinarySearchFunc(state.sessions, sess, func(a, b *session) int {
+		return cmp.Or(a.accepted.Compare(b.accepted), cmp.Compare(a.id, b.id))
+	})
+	if len(state.sessions)-index >= maxSessionsPerMachine {
+		return nil, false
+	}
+
+	state.sessions = slices.Insert(state.sessions, index, sess)
+
+	sess.report = sessionReport{version: sess.hello.Version, announced: sess.hello.Services}
 	state.lastSeen = server.now()
-	state.version = sess.hello.Version
-	state.announced = sess.hello.Services
-	state.lastLANAddrs = slices.Clone(sess.hello.LANAddrs)
-	state.lastPort = sess.hello.DirectPort
-	state.certNotAfter = sess.notAfter
+
+	if state.newestLive() == sess {
+		state.lastReport = sess.report
+		state.lastLANAddrs = slices.Clone(sess.hello.LANAddrs)
+		state.lastPort = sess.hello.DirectPort
+		state.certNotAfter = sess.notAfter
+	}
 
 	var superseded []*session
 
@@ -237,16 +263,19 @@ func (server *Server) register(sess *session) []*session {
 		superseded = slices.Clone(state.sessions[:len(state.sessions)-maxSessionsPerMachine])
 	}
 
-	return superseded
+	return superseded, true
 }
 
 func (server *Server) unregister(c *session) {
 	server.mu.Lock()
-	m := server.machines[c.machine]
 
-	if m != nil {
-		m.sessions = slices.DeleteFunc(m.sessions, func(x *session) bool { return x == c })
-		m.lastSeen = server.now()
+	if state := server.machines[c.machine]; state != nil {
+		state.sessions = slices.DeleteFunc(state.sessions, func(x *session) bool { return x == c })
+		state.lastSeen = server.now()
+
+		if live := state.newestLive(); live != nil {
+			state.lastReport = live.report
+		}
 	}
 	server.mu.Unlock()
 
@@ -391,10 +420,17 @@ func (server *Server) serveSession(
 	sess.id = server.nextID
 	server.mu.Unlock()
 
-	for _, old := range server.register(sess) {
-		old.reject(
-			proto.Reject{Reason: proto.RejectOther, Detail: "too many sessions for this machine"},
-		)
+	limit := proto.Reject{Reason: proto.RejectOther, Detail: "too many sessions for this machine"}
+
+	superseded, registered := server.register(sess)
+	if !registered {
+		rejectHello(ctx, conn, ymx, ctrl, limit)
+
+		return
+	}
+
+	for _, old := range superseded {
+		old.reject(limit)
 	}
 
 	defer sess.close(errSessionEnded)
@@ -924,11 +960,9 @@ func (server *Server) recordStatus(sess *session, st *proto.Status) {
 	server.mu.Lock()
 	defer server.mu.Unlock()
 
-	machine := server.machineLocked(sess.machine)
 	cp := *st
-	machine.status = &cp
+	sess.report.status = &cp
 	sess.device = sanitizeDeviceListener(st.DeviceListener)
-	sess.services = st.Services
 	sess.exposureWarnings = nil
 
 	for _, warning := range st.Warnings {
@@ -938,6 +972,10 @@ func (server *Server) recordStatus(sess *session, st *proto.Status) {
 	}
 
 	if st.Version != "" {
-		machine.version = truncate(st.Version, maxVersionLen)
+		sess.report.version = truncate(st.Version, maxVersionLen)
+	}
+
+	if machine := server.machines[sess.machine]; machine != nil && machine.newestLive() == sess {
+		machine.lastReport = sess.report
 	}
 }

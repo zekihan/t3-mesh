@@ -439,6 +439,66 @@ func TestProbationSelfTestFailure(t *testing.T) {
 	}
 }
 
+func TestShutdownDuringProbationSelfTest(t *testing.T) {
+	for _, scenario := range []struct {
+		err      error
+		name     string
+		want     string
+		shutdown bool
+	}{
+		{name: "interrupted", err: context.Canceled, shutdown: true},
+		{name: "just finished", shutdown: true},
+		{name: "normal failure", err: errSelfTestFailed, want: "fail:release:"},
+		{name: "normal success", want: "promote"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			now := time.Unix(1000, 0)
+			health := &fakeHealth{}
+			updater := &Updater{
+				log: slog.New(slog.DiscardHandler), helloAck: true,
+				o: Options{
+					Now: func() time.Time { return now }, Health: health,
+					Layout: launcher.Layout{Dir: t.TempDir()}, ProbationTimeout: time.Second,
+					Hooks: Hooks{NetworkUp: func() bool { return true }},
+					SelfTest: func(context.Context, string) error {
+						if scenario.shutdown {
+							cancel()
+						}
+
+						return scenario.err
+					},
+				},
+			}
+			updater.probation.Store(probationPending)
+			prob := &probation{
+				u: updater, last: now.Add(-time.Second), lastProbe: now,
+				haveProbe: true, handshake: true, serveDone: true, manifestOK: true,
+			}
+
+			done := prob.step(ctx, now)
+
+			if !scenario.shutdown {
+				if !done || !health.has(scenario.want) {
+					t.Errorf("messages = %v, want %q", health.get(), scenario.want)
+				}
+
+				return
+			}
+
+			if ctx.Err() == nil {
+				t.Fatal("self-test did not run")
+			}
+
+			if got := health.get(); done || len(got) != 0 || !updater.OnProbation() {
+				t.Errorf("shutdown decided probation: messages = %v", got)
+			}
+		})
+	}
+}
+
 func TestProbationEligibleTimeNotCounted(t *testing.T) {
 	testEnv := newEnv(t)
 	testEnv.probationLayout(t, "v1.0.0", "v1.1.0")

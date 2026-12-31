@@ -229,7 +229,6 @@ func (server *Server) ServeTunnels(ctx context.Context, ln net.Listener) error {
 	defer stop()
 
 	server.ready.Store(true)
-	defer server.ready.Store(false)
 
 	server.wg.Go(func() { server.sweepLoop(ctx) })
 
@@ -248,6 +247,7 @@ func (server *Server) ServeTunnels(ctx context.Context, ln net.Listener) error {
 		server.wg.Go(func() { server.handleConn(ctx, conn) })
 	}
 
+	server.ready.Store(false)
 	cancel()
 	server.closeAllTracked()
 	server.wg.Wait()
