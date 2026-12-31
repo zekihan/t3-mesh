@@ -17,11 +17,11 @@ func serviceHealthOf(configured []string, live *session) map[string]serviceHealt
 		out[name] = serviceHealth{State: "unknown"}
 	}
 
-	if live == nil {
+	if live == nil || live.report.status == nil {
 		return out
 	}
 
-	for _, health := range live.services {
+	for _, health := range live.report.status.Services {
 		if _, configured := out[health.Name]; !configured {
 			continue
 		}
